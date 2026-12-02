@@ -1,0 +1,159 @@
+<div id="topentris-lcd-study" aria-label="Сравнение трёх тёмных вариантов карманного ЖК">
+  <style>
+    #topentris-lcd-study {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 191px), 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    #topentris-lcd-study figure { margin: 0; min-width: 0; }
+    #topentris-lcd-study figcaption { margin-block-end: 8px; font-weight: 500; text-align: center; }
+    #topentris-lcd-study .olive {
+      --body: #20251f; --rim: #384237; --liner: #48564a; --field: #111a15; --grid: #27382b;
+      --text: #d5e4c9; --key: #303b2d; --base: #141a14; --drop: #a9c58a;
+      --low: #719269; --mid: #94b77f; --high: #b9d896;
+    }
+    #topentris-lcd-study .amber {
+      --body: #241d18; --rim: #3e2d23; --liner: #604438; --field: #170f0a; --grid: #372719;
+      --text: #f0d8aa; --key: #403027; --base: #18120e; --drop: #eca755;
+      --low: #b87a42; --mid: #db9c50; --high: #f7c276;
+    }
+    #topentris-lcd-study .graphite {
+      --body: #22262a; --rim: #343a41; --liner: #4b5560; --field: #13171b; --grid: #293239;
+      --text: #e2e9eb; --key: #343b43; --base: #15191e; --drop: #bacdd2;
+      --low: #84959b; --mid: #a8bec4; --high: #cfdee0;
+    }
+    #topentris-lcd-study .console {
+      box-sizing: border-box;
+      width: 100%; max-width: 250px; margin-inline: auto; padding: 9px;
+      border: 1px solid var(--rim); border-radius: 15px;
+      background: var(--body); color: var(--text);
+      font: 11px/1.22 ui-monospace, Consolas, monospace;
+    }
+    #topentris-lcd-study .wordmark { margin: 0 0 6px 4px; font-size: 15px; font-weight: 700; }
+    #topentris-lcd-study .bezel {
+      display: grid; gap: 4px; padding: 5px; border: 4px solid var(--rim); border-radius: 12px;
+      background: var(--liner);
+    }
+    #topentris-lcd-study .info {
+      display: grid; gap: 3px; grid-template-columns: 1fr 1.55fr 1fr; align-items: center;
+      text-align: center;
+    }
+    #topentris-lcd-study .lcd-window {
+      display: grid; justify-items: center; gap: 3px; padding: 4px 0;
+      border-radius: 5px; background: var(--field); font-size: 10px; white-space: nowrap;
+    }
+    #topentris-lcd-study .score { font-size: 16px; font-weight: 700; }
+    #topentris-lcd-study .board { display: block; width: 100%; border-radius: 4px; }
+    #topentris-lcd-study .mini { display: block; width: 24px; }
+    #topentris-lcd-study .keys {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px; padding: 8px 1px 2px;
+    }
+    #topentris-lcd-study .keys span {
+      display: grid; place-content: center; height: 29px;
+      border: 1px solid var(--liner); border-radius: 6px;
+      background: linear-gradient(color-mix(in srgb, var(--key), white 10%), var(--key));
+      box-shadow: 0 2px var(--base); text-align: center;
+    }
+    #topentris-lcd-study .keys .icon { font: 17px/1 system-ui, sans-serif; }
+    #topentris-lcd-study .keys .drop {
+      border-color: var(--drop); background: var(--drop); color: var(--field);
+    }
+  </style>
+  <figure class="olive"><figcaption>Оливковый ЖК</figcaption></figure>
+  <figure class="amber"><figcaption>Янтарный ЖК</figcaption></figure>
+  <figure class="graphite"><figcaption>Графитовый ЖК</figcaption></figure>
+  <template>
+    <div class="console">
+      <div class="wordmark">TOPENTRIS</div>
+      <div class="bezel">
+        <div class="info">
+          <div class="lcd-window">ЗАПАС<canvas class="mini hold" width="48" height="32" role="img" aria-label="Квадрат"></canvas></div>
+          <div class="lcd-window">СЧЁТ<strong class="score">2 480</strong>УР. 4 · ЛИН. 31</div>
+          <div class="lcd-window">ДАЛЬШЕ<canvas class="mini next" width="48" height="32" role="img" aria-label="Z-фигура"></canvas></div>
+        </div>
+        <canvas class="board" width="320" height="640" role="img" aria-label="Поле 10 на 20, падающая Т-фигура, метка её приземления и уложенные блоки"></canvas>
+      </div>
+      <div class="keys" aria-hidden="true">
+        <span class="icon">↶</span><span class="icon">↷</span><span>Запас</span><span>Пауза</span>
+        <span class="icon">←</span><span class="icon">↓</span><span class="icon">→</span><span class="drop">Сброс</span>
+      </div>
+    </div>
+  </template>
+  <script>
+    (() => {
+      const study = document.getElementById('topentris-lcd-study');
+      const template = study.querySelector('template');
+      const active = [[4, 5], [3, 6], [4, 6], [5, 6]];
+      const stack = [
+        [0, 19, 'low'], [1, 19, 'low'], [2, 19, 'mid'], [3, 19, 'mid'],
+        [5, 19, 'low'], [6, 19, 'low'], [7, 19, 'mid'], [8, 19, 'mid'], [9, 19, 'high'],
+        [0, 18, 'low'], [1, 18, 'low'], [2, 18, 'mid'],
+        [5, 18, 'low'], [6, 18, 'mid'], [7, 18, 'mid'], [8, 18, 'high'], [9, 18, 'high'],
+        [0, 17, 'high'], [1, 17, 'high'], [6, 17, 'low'], [7, 17, 'low'], [9, 17, 'high'],
+        [0, 16, 'high'], [1, 16, 'high'], [7, 16, 'low'], [8, 16, 'low'],
+      ];
+
+      for (const sample of study.querySelectorAll('figure')) {
+        sample.append(template.content.cloneNode(true));
+        const styles = getComputedStyle(sample);
+        const color = (name) => styles.getPropertyValue(`--${name}`).trim();
+
+        function drawCell(ctx, x, y, size, tone, ghost = false) {
+          const gap = size * 0.08;
+          const side = size - gap;
+          const left = x * size + gap / 2;
+          const top = y * size + gap / 2;
+          ctx.save();
+          ctx.lineWidth = Math.max(1, side * 0.055);
+          if (ghost) {
+            ctx.strokeStyle = color(tone);
+            ctx.globalAlpha = 0.76;
+            ctx.beginPath();
+            for (const dx of [-1, 1]) {
+              for (const dy of [-1, 1]) {
+                const cornerX = left + side * (dx > 0 ? 0.12 : 0.88);
+                const cornerY = top + side * (dy > 0 ? 0.12 : 0.88);
+                ctx.moveTo(cornerX + dx * side * 0.22, cornerY);
+                ctx.lineTo(cornerX, cornerY);
+                ctx.lineTo(cornerX, cornerY + dy * side * 0.22);
+              }
+            }
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = color(tone);
+            ctx.fillRect(left, top, side, side);
+            ctx.strokeStyle = color('field');
+            ctx.globalAlpha = 0.58;
+            const inset = side * 0.18;
+            ctx.strokeRect(left + inset, top + inset, side - 2 * inset, side - 2 * inset);
+          }
+          ctx.restore();
+        }
+
+        const canvas = sample.querySelector('.board');
+        const board = canvas.getContext('2d');
+        const cell = canvas.width / 10;
+        board.fillStyle = color('field');
+        board.fillRect(0, 0, canvas.width, canvas.height);
+        board.fillStyle = color('grid');
+        for (let x = 0; x < 10; x++) board.fillRect(x * cell, 0, 1.5, canvas.height);
+        for (let y = 0; y < 20; y++) board.fillRect(0, y * cell, canvas.width, 1.5);
+        board.strokeStyle = color('liner');
+        board.lineWidth = 5;
+        board.strokeRect(2.5, 2.5, canvas.width - 5, canvas.height - 5);
+        for (const [x, y] of active) drawCell(board, x, y + 11, cell, 'high', true);
+        for (const [x, y, tone] of stack) drawCell(board, x, y, cell, tone);
+        for (const [x, y] of active) drawCell(board, x, y, cell, 'high');
+
+        const hold = sample.querySelector('.hold').getContext('2d');
+        hold.translate(9, 1);
+        for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) drawCell(hold, x, y, 15, 'mid');
+        const next = sample.querySelector('.next').getContext('2d');
+        next.translate(3, 2);
+        for (const [x, y] of [[0, 0], [1, 0], [1, 1], [2, 1]]) drawCell(next, x, y, 14, 'low');
+      }
+    })();
+  </script>
+</div>
