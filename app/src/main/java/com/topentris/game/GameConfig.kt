@@ -119,7 +119,7 @@ data class ControlConfig(
     val vibration: Boolean = true,
 )
 
-enum class VisualStyle { SIMPLE, NEON, LCD }
+enum class VisualStyle { SIMPLE, NEON, LCD, OLIVE_LCD }
 
 data class Settings(
     val rules: GameConfig = GameConfig.author(),

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +47,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntSize
 import com.topentris.R
 import com.topentris.game.VisualStyle
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerId
@@ -57,9 +62,11 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,6 +128,10 @@ fun GameScreen(
     var resumeSeconds by remember(sessionId) { mutableStateOf<Int?>(null) }
     val countingDown = resumeSeconds != null
     val playing = snap.state == PlayState.PLAYING
+    var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
+    var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
+    val fieldInputEnabled = playing && lineClear == null
+    val gameOver = snap.state == PlayState.GAME_OVER || (lineClear != null && engine.playState == PlayState.GAME_OVER)
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -136,8 +147,6 @@ fun GameScreen(
     val popupsEnabled = rememberUpdatedState(scorePopups)
     var floaters by remember(sessionId) { mutableStateOf(emptyList<ScoreFloater>()) }
     var clock by remember(sessionId) { mutableLongStateOf(0L) }
-    var bursts by remember(sessionId) { mutableStateOf(emptyList<PrikolLineBurst>()) }
-    var burstClock by remember(sessionId) { mutableLongStateOf(0L) }
     var recordPlace by remember(sessionId) { mutableStateOf<Int?>(null) }
     var scoreSent by remember(sessionId) { mutableStateOf(false) }
 
@@ -162,9 +171,22 @@ fun GameScreen(
             withContext(NonCancellable) { storeMatch() }
         }
     }
-    fun refreshSnapshot() {
-        snap = engine.snapshot()
-        board.snap = snap
+    fun publishSnapshot(next: GameSnapshot) {
+        snap = next
+        board.snap = next
+    }
+    fun refreshSnapshot(stateDuringClear: PlayState) {
+        publishSnapshot(if (lineClear == null) engine.snapshot() else snap.copy(state = stateDuringClear))
+    }
+    fun showScoreGain(next: GameSnapshot, now: Long) {
+        if (!popupsEnabled.value || next.popupPoints <= 0) return
+        clock = now
+        floaters = floaters + ScoreFloater(
+            points = next.popupPoints,
+            tetris = next.clearedLines >= 4,
+            row = next.popupRow,
+            born = now,
+        )
     }
     fun pauseMatch() {
         engine.pause()
@@ -172,7 +194,7 @@ fun GameScreen(
         resumeSeconds = null
         live.clear()
         das.reset()
-        refreshSnapshot()
+        refreshSnapshot(PlayState.PAUSED)
     }
     DisposableEffect(lifecycleOwner, engine) {
         val observer = LifecycleEventObserver { _, event ->
@@ -180,12 +202,12 @@ fun GameScreen(
                 Lifecycle.Event.ON_PAUSE -> {
                     foreground = false
                     prikolEffects?.setPaused(true)
-                    if (engine.playState != PlayState.GAME_OVER) pauseMatch()
+                    if (snap.state != PlayState.GAME_OVER) pauseMatch()
                     persist()
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     foreground = true
-                    prikolEffects?.setPaused(engine.playState == PlayState.PAUSED)
+                    prikolEffects?.setPaused(snap.state == PlayState.PAUSED)
                 }
                 else -> Unit
             }
@@ -204,13 +226,12 @@ fun GameScreen(
         live.clear()
         engine.resume()
         prikolEffects?.setPaused(!foreground)
-        refreshSnapshot()
+        refreshSnapshot(PlayState.PLAYING)
         resumeSeconds = null
     }
 
     LaunchedEffect(engine) {
         var last = 0L
-        var activeTime = 0L
         while (true) {
             withFrameNanos { now ->
                 if (floaters.isNotEmpty()) {
@@ -218,41 +239,52 @@ fun GameScreen(
                     val alive = floaters.filter { now - it.born < POPUP_LIFE_NS }
                     if (alive.size != floaters.size) floaters = alive
                 }
-                if (engine.playState != PlayState.PLAYING) {
+                if (!foreground || snap.state != PlayState.PLAYING) {
                     last = 0L
                     return@withFrameNanos
                 }
-                val delta = if (last == 0L) 16_000_000L else (now - last).coerceAtMost(100_000_000L)
-                val dt = delta / 1_000_000.0
-                activeTime += delta
+                val elapsed = if (last == 0L) 0L else now - last
+                val dt = if (last == 0L) 16.0 else elapsed.coerceAtMost(100_000_000L) / 1_000_000.0
                 last = now
+                if (lineClear != null) {
+                    live.discardActions()
+                    if (engine.playState == PlayState.PLAYING) prikolEffects?.advance(dt)
+                    lineClearElapsed += elapsed
+                    if (lineClearElapsed >= LINE_CLEAR_DURATION_NS) {
+                        lineClear = null
+                        val settled = engine.snapshot()
+                        publishSnapshot(settled)
+                        showScoreGain(settled, now)
+                    }
+                    return@withFrameNanos
+                }
                 val cfg = controlsState.value
                 val next = engine.frame(dt, live.consume(das, dt, cfg), cfg.softDropMs.toDouble())
-                snap = next
-                board.snap = next
                 if (cfg.vibration && next.feedback.isNotEmpty()) vibrate(context)
                 if (Feedback.LOCK in next.feedback) {
                     if (prikolEffects == null) effects.playLock(next.clearedLines)
                     else prikolEffects.playLock(next.clearedLines)
                 }
                 if (next.state == PlayState.PLAYING) prikolEffects?.advance(dt)
-                if (prikolMode && next.clearedRows.isNotEmpty()) {
-                    bursts = bursts + PrikolLineBurst(next.clearedRows, activeTime)
-                }
-                if (bursts.isNotEmpty()) {
-                    burstClock = activeTime
-                    if (bursts.any { it.isFinished(activeTime) }) {
-                        bursts = bursts.filterNot { it.isFinished(activeTime) }
-                    }
-                }
-                if (popupsEnabled.value && next.popupPoints > 0) {
-                    clock = now
-                    floaters = floaters + ScoreFloater(
-                        points = next.popupPoints,
-                        tetris = next.clearedLines >= 4,
-                        row = next.popupRow,
-                        born = now,
+                if (next.clearedRowContents.isNotEmpty()) {
+                    lineClear = LineClearAnimation(next.clearedRowContents, prikolMode)
+                    lineClearElapsed = 0L
+                    live.discardActions()
+                    das.reset()
+                    // The settled engine state is ready to save while the screen still shows the clear.
+                    publishSnapshot(
+                        next.copy(
+                            active = emptyList(),
+                            activeType = null,
+                            ghost = emptyList(),
+                            holdUsed = snap.holdUsed,
+                            queue = snap.queue,
+                            state = PlayState.PLAYING,
+                        ),
                     )
+                } else {
+                    publishSnapshot(next)
+                    showScoreGain(next, now)
                 }
             }
         }
@@ -265,8 +297,8 @@ fun GameScreen(
         onDispose { soundtrack.setMatch(prikolMode = false, paused = false) }
     }
 
-    LaunchedEffect(snap.state, sessionId) {
-        if (snap.state == PlayState.GAME_OVER && !scoreSent) {
+    LaunchedEffect(gameOver, sessionId) {
+        if (gameOver && !scoreSent) {
             scoreSent = true
             prikolEffects?.playLoss()
             recordPlace = repository.submitScore(rules.preset, snap.score, prikolMode)
@@ -282,7 +314,7 @@ fun GameScreen(
     }
 
     BackHandler {
-        if (engine.playState == PlayState.PLAYING || resumeSeconds != null) {
+        if (snap.state == PlayState.PLAYING || resumeSeconds != null) {
             pauseMatch()
             persist()
         } else {
@@ -295,9 +327,9 @@ fun GameScreen(
             ConsoleFrame(Modifier.weight(1f).fillMaxWidth(), visuals) {
                 InfoBar(
                     snap,
-                    rules,
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                    scoreGain = if (visuals.lcd && scorePopups) floaters.lastOrNull() else null,
+                    holdEnabled = rules.hold,
+                    tiles = tiles,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                 )
                 Box(
                     Modifier
@@ -308,17 +340,35 @@ fun GameScreen(
                     Canvas(
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(sessionId, playing) { if (playing) watchField(live, board) },
+                            .pointerInput(sessionId, fieldInputEnabled) {
+                                if (fieldInputEnabled) watchField(live, board)
+                            },
                     ) {
-                        drawField(snap, prikolMode, visuals, tiles)
-                        if (bursts.isNotEmpty()) {
-                            val field = fieldMetrics(size.width, size.height)
-                            for (burst in bursts) {
-                                burst.draw(this, burstClock, Offset(field.left, field.top), field.cell)
-                            }
-                        }
+                        val clear = lineClear
+                        drawField(snap, prikolMode, visuals, tiles, clear, if (clear == null) 0L else lineClearElapsed)
                     }
-                    if (!visuals.lcd) ScoreFloaters(floaters, clock, Modifier.fillMaxSize())
+                    if (visuals.lcd && scorePopups) {
+                        floaters.lastOrNull()?.let { gain ->
+                            val points = "+${formatScore(gain.points)}"
+                            val shape = RoundedCornerShape(4.dp)
+                            Text(
+                                if (gain.tetris) "Тетрис!  $points" else points,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .background(visuals.field, shape)
+                                    .border(1.dp, visuals.edge, shape)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                color = visuals.text,
+                                fontFamily = visuals.displayFont,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    } else if (!visuals.lcd) {
+                        ScoreFloaters(floaters, clock, Modifier.fillMaxSize())
+                    }
                 }
             }
             ControlPad(
@@ -377,111 +427,102 @@ private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composa
         val width = minOf(maxWidth, (maxHeight - 108.dp).coerceAtLeast(0.dp) / 2 + 20.dp)
         Column(Modifier.width(width).fillMaxHeight()) {
             GameWordmark(visuals, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp))
-            val shape = RoundedCornerShape(if (visuals.lcd) 16.dp else 6.dp)
-            val bezel = if (visuals.lcd) Modifier
-                .background(Color(0xFFADA482), shape)
-                .border(1.dp, visuals.edge, shape)
-                .padding(5.dp)
-                .background(Color(0xFFA5A575), RoundedCornerShape(11.dp))
-                .padding(3.dp) else Modifier
+            val bezel = if (visuals.lcd) {
+                val shape = RoundedCornerShape(16.dp)
+                Modifier
+                    .background(visuals.bezelOuter, shape)
+                    .border(1.dp, visuals.edge, shape)
+                    .padding(3.dp)
+                    .background(visuals.bezelInner, RoundedCornerShape(13.dp))
+                    .padding(2.dp)
+            } else Modifier
             Column(Modifier.fillMaxWidth().weight(1f).then(bezel), content = content)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoBar(snap: GameSnapshot, rules: GameConfig, modifier: Modifier, scoreGain: ScoreFloater?) {
+private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
-    if (!visuals.simple) {
-        val shape = RoundedCornerShape(if (visuals.lcd) 7.dp else 4.dp)
-        val panel = Modifier.background(if (visuals.lcd) visuals.field else visuals.panel, shape)
-            .border(1.dp, visuals.edge, shape)
-        val labelColor = if (visuals.lcd) visuals.text else visuals.muted
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (rules.hold) {
-                    Column(Modifier.fillMaxWidth().then(panel), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("ЗАПАС", color = labelColor, fontSize = 10.sp, fontFamily = visuals.displayFont)
-                        MiniPiece(snap.hold, snap.holdUsed, Modifier.width(28.dp).height(23.dp))
-                    }
-                }
-            }
-            Column(Modifier.weight(1.5f).then(if (visuals.lcd) panel else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("СЧЁТ", color = labelColor, fontSize = 10.sp, fontFamily = visuals.displayFont)
-                Text(formatScore(snap.score), color = visuals.text, fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                if (visuals.lcd) {
-                    val gainText = scoreGain?.let {
-                        "+${formatScore(it.points)}" + if (it.tetris) "\nТетрис!" else ""
-                    }.orEmpty()
-                    Text(
-                        text = gainText,
-                        color = visuals.text,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = visuals.displayFont,
-                        textAlign = TextAlign.Center,
-                        minLines = 2,
-                        maxLines = 2,
-                    )
-                }
-                Text("УР. ${snap.level}  ЛИН. ${snap.lines}", color = labelColor, fontSize = 10.sp, fontFamily = visuals.displayFont)
-            }
-            Column(Modifier.weight(1f).then(panel), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("ДАЛЬШЕ", color = labelColor, fontSize = 10.sp, fontFamily = visuals.displayFont)
-                Row(Modifier.fillMaxWidth().height(23.dp), horizontalArrangement = Arrangement.Center) {
-                    snap.queue.forEach { piece ->
-                        val slot = if (snap.queue.size == 1) Modifier.width(32.dp) else Modifier.weight(1f)
-                        MiniPiece(piece, false, slot.fillMaxHeight())
-                    }
-                }
-            }
-        }
-        return
-    }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (rules.hold) {
-            Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Запас", color = visuals.muted, fontSize = 11.sp, fontFamily = visuals.displayFont)
-                MiniPiece(
-                    piece = snap.hold,
-                    dim = snap.holdUsed,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .height(36.dp)
-                        .fillMaxWidth(),
-                )
-            }
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = formatScore(snap.score),
-                color = visuals.text,
-                fontSize = 20.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = "уровень ${snap.level}  ·  линии ${snap.lines}",
-                color = visuals.muted,
-                fontSize = 12.sp,
-                fontFamily = visuals.displayFont,
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val panelShape = RoundedCornerShape(6.dp)
+    val slotShape = RoundedCornerShape(4.dp)
+    val panelColor = if (visuals.lcd) lerp(visuals.field, visuals.grid, 0.35f) else visuals.panel
+    val panel = Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
+    val label = TextStyle(
+        color = if (visuals.lcd) visuals.text else visuals.muted,
+        fontFamily = visuals.displayFont,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+    )
+    val slotHeight = 27.dp
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth().then(panel).padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Row(
-                Modifier.height(44.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                snap.queue.forEach { piece ->
+                Text("Счёт", style = label)
+                Text(
+                    formatScore(snap.score),
+                    color = visuals.text,
+                    fontSize = 18.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            Text(
+                "Ур. ${snap.level} · Лин. ${snap.lines}",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = label,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (holdEnabled) {
+                Column(
+                    Modifier.widthIn(min = 48.dp).then(panel).padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text("Запас", style = label)
+                    val heldPiece = snap.hold
                     MiniPiece(
-                        piece = piece,
-                        dim = false,
-                        modifier = Modifier
-                            .padding(start = 2.dp)
-                            .width(34.dp)
-                            .fillMaxHeight(),
+                        heldPiece,
+                        dim = snap.holdUsed,
+                        tiles = tiles,
+                        modifier = Modifier.width(34.dp).height(slotHeight).semantics {
+                            contentDescription = heldPiece?.let { "В запасе фигура ${it.name}" } ?: "Запас пуст"
+                        },
                     )
+                }
+            }
+            Column(
+                Modifier.weight(1f).then(panel).padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("Дальше", modifier = Modifier.padding(start = 2.dp), style = label)
+                Row(Modifier.fillMaxWidth().height(slotHeight), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    snap.queue.forEachIndexed { index, piece ->
+                        val next = index == 0
+                        val size = if (snap.queue.size == 1) Modifier.width(42.dp) else Modifier.weight(1f)
+                        val slotColor = if (next) lerp(visuals.field, visuals.accent, 0.16f) else visuals.field
+                        val outline = if (next) Modifier.border(1.dp, visuals.accent, slotShape) else Modifier
+                        MiniPiece(
+                            piece,
+                            dim = false,
+                            tiles = tiles,
+                            modifier = size
+                                .fillMaxHeight()
+                                .background(slotColor, slotShape)
+                                .then(outline)
+                                .semantics { contentDescription = "Фигура ${index + 1} в очереди, ${piece.name}" },
+                        )
+                    }
                 }
             }
         }
@@ -544,9 +585,8 @@ private fun neonTiles(visuals: Visuals): ImageBitmap? =
     if (visuals.style == VisualStyle.NEON) ImageBitmap.imageResource(R.drawable.neon_tiles) else null
 
 @Composable
-private fun MiniPiece(piece: Piece?, dim: Boolean, modifier: Modifier) {
+private fun MiniPiece(piece: Piece?, dim: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
-    val tiles = neonTiles(visuals)
     Canvas(modifier) {
         val shown = piece ?: return@Canvas
         val cells = Rotation.cells(shown, 0)
@@ -683,7 +723,14 @@ private fun BlockingScrim() {
     )
 }
 
-private fun DrawScope.drawField(snap: GameSnapshot, prikolMode: Boolean, visuals: Visuals, tiles: ImageBitmap?) {
+private fun DrawScope.drawField(
+    snap: GameSnapshot,
+    prikolMode: Boolean,
+    visuals: Visuals,
+    tiles: ImageBitmap?,
+    lineClear: LineClearAnimation?,
+    elapsed: Long,
+) {
     val metrics = fieldMetrics(size.width, size.height)
     if (metrics.cell <= 1f) return
     val origin = Offset(metrics.left, metrics.top)
@@ -705,7 +752,7 @@ private fun DrawScope.drawField(snap: GameSnapshot, prikolMode: Boolean, visuals
         drawLine(grid, Offset(metrics.left, y), Offset(metrics.left + metrics.cell * COLS, y), strokeWidth = 1f)
     }
     if (!visuals.simple) {
-        val stroke = if (visuals.lcd) 3.dp.toPx() else 1.5.dp.toPx()
+        val stroke = if (visuals.lcd) 1.5.dp.toPx() else 1.dp.toPx()
         val inset = stroke / 2f
         drawRoundRect(
             visuals.edge,
@@ -722,11 +769,17 @@ private fun DrawScope.drawField(snap: GameSnapshot, prikolMode: Boolean, visuals
             paint(metrics, cell, falling, visuals, tiles, ghost = true)
         }
     }
-    for (y in 0 until ROWS) {
-        for (x in 0 until COLS) {
-            val type = snap.cellAt(x, y) ?: continue
-            paint(metrics, Cell(x, y), type, visuals, tiles)
+    val remainingFall = lineClear?.remainingFall(elapsed) ?: 0f
+    clipRect(origin.x, origin.y, origin.x + dimensions.width, origin.y + dimensions.height) {
+        for (y in 0 until ROWS) {
+            val rowOffset = (lineClear?.sourceDistance(y) ?: 0) * remainingFall
+            val top = origin.y + (y - rowOffset) * metrics.cell
+            for (x in 0 until COLS) {
+                val type = snap.cellAt(x, y) ?: continue
+                block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles)
+            }
         }
+        lineClear?.draw(this, elapsed, origin, metrics.cell, visuals, tiles)
     }
     if (falling != null) {
         for (cell in snap.active) {
@@ -751,7 +804,7 @@ private fun DrawScope.paint(
     )
 }
 
-private fun DrawScope.block(
+internal fun DrawScope.block(
     x: Float,
     y: Float,
     cell: Float,
@@ -771,7 +824,7 @@ private fun DrawScope.block(
     when {
         visuals.simple -> {
             drawRect(color.copy(alpha = if (ghost) 0.28f else color.alpha), origin, dimensions)
-            drawRect(Color.White.copy(alpha = 0.24f), origin, Size(side, side * 0.16f))
+            drawRect(Color.White.copy(alpha = 0.24f * opacity), origin, Size(side, side * 0.16f))
         }
         ghost -> {
             val inset = side * 0.12f
@@ -946,13 +999,21 @@ private class LiveInput {
         left = false
         right = false
         soft = false
+        recent = 0
+        discardActions()
+    }
+
+    fun discardActions() {
         drag = null
+        resetGestureDrop()
+        resetButtons()
+    }
+
+    private fun resetButtons() {
         hard = false
         cw = false
         ccw = false
         hold = false
-        recent = 0
-        resetGestureDrop()
     }
 
     fun consume(das: DasController, dtMs: Double, controls: ControlConfig): FrameInput {
@@ -976,10 +1037,7 @@ private class LiveInput {
             targetColumn = drag,
             softSteps = softSteps,
         )
-        hard = false
-        cw = false
-        ccw = false
-        hold = false
+        resetButtons()
         return frame
     }
 }

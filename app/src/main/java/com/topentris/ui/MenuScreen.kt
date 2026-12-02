@@ -24,13 +24,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.topentris.R
 
 @Composable
 fun MenuScreen(
-    onPlay: () -> Unit,
+    onNewGame: () -> Unit,
     onContinue: (() -> Unit)?,
     onSettings: () -> Unit,
-    onRecords: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
     Column(
@@ -56,14 +56,46 @@ fun MenuScreen(
         if (onContinue != null) {
             Plate(label = "Продолжить", accent = true, onClick = onContinue)
             Spacer(Modifier.height(12.dp))
-            Plate(label = "Новая игра", onClick = onPlay)
-        } else {
-            Plate(label = "Играть", accent = true, onClick = onPlay)
         }
+        Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
         Spacer(Modifier.height(12.dp))
         Plate(label = "Настройки", onClick = onSettings)
+    }
+}
+
+@Composable
+fun ModeSelectionScreen(
+    onPlay: () -> Unit,
+    onRules: () -> Unit,
+    onRecords: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val visuals = LocalVisuals.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Выбор режима", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(20.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconPlate(R.drawable.ic_records, "Рекорды", Modifier.width(60.dp), onClick = onRecords)
+            Plate(
+                label = "Свободный",
+                modifier = Modifier.weight(1f),
+                accent = true,
+                centered = true,
+                onClick = onPlay,
+            )
+            IconPlate(R.drawable.ic_rules, "Пресет и правила", Modifier.width(60.dp), onClick = onRules)
+        }
         Spacer(Modifier.height(12.dp))
-        Plate(label = "Рекорды", onClick = onRecords)
+        Plate(label = "Назад", onClick = onBack)
     }
 }
 

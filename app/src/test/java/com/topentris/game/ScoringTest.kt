@@ -15,6 +15,10 @@ class ScoringTest {
         val snap = engine.frame(0.0, FrameInput(hardDrop = true))
         assertEquals(1, snap.lines)
         assertEquals(1, snap.clearedLines)
+        assertEquals(
+            listOf(ClearedRow(19, "JJJIIIIJJJ".map { Piece.valueOf(it.toString()) })),
+            snap.clearedRowContents,
+        )
         assertEquals(100, snap.popupPoints)
         assertEquals(100, snap.score)
         assertEquals(Piece.L, snap.cellAt(0, 19))

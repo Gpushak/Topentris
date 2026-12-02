@@ -11,6 +11,8 @@ enum class Feedback { ROTATE, LOCK, HARD_DROP }
 
 data class Cell(val x: Int, val y: Int)
 
+data class ClearedRow(val y: Int, val pieces: List<Piece>)
+
 data class FrameInput(
     val shift: Int = 0,
     val shiftSteps: Int = 0,
@@ -36,11 +38,12 @@ data class GameSnapshot(
     val lines: Int,
     val state: PlayState,
     val feedback: Set<Feedback>,
-    val clearedRows: List<Int> = emptyList(),
     val popupPoints: Int = 0,
     val popupRow: Int = 0,
+    val clearedRowContents: List<ClearedRow> = emptyList(),
 ) {
-    val clearedLines: Int get() = clearedRows.size
+    val clearedRows: List<Int> get() = clearedRowContents.map { it.y }
+    val clearedLines: Int get() = clearedRowContents.size
 
     fun cellAt(x: Int, y: Int): Piece? = cells[y * COLS + x]
 }

@@ -44,134 +44,12 @@ import com.topentris.game.VisualStyle
 
 @Composable
 fun SettingsScreen(
-    state: SettingsState,
+    settings: Settings,
     edit: ((Settings) -> Settings) -> Unit,
-    onSelectBuiltIn: (Preset) -> Unit,
-    onSelectSaved: (String) -> Unit,
-    onSave: (String) -> Unit,
-    onDelete: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
-    val settings = state.settings
-    val rules = settings.rules
-    val activePresetName = state.activeSavedPreset?.name ?: presetTitle(state.activeBuiltIn ?: Preset.CUSTOM)
-    var openSection by remember { mutableStateOf<String?>(null) }
-
-    @Composable
-    fun Fold(title: String, summary: String? = null, content: @Composable () -> Unit) {
-        Section(
-            title = if (summary == null) title else "$title · $summary",
-            expanded = openSection == title,
-            onToggle = { openSection = if (openSection == title) null else title },
-            content = content,
-        )
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        Text("Настройки", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        Fold("Пресет", summary = activePresetName) {
-            PresetSettings(state, onSelectBuiltIn, onSelectSaved, onSave, onDelete)
-        }
-        Spacer(Modifier.height(18.dp))
-        Fold("Правила") {
-            RuleBlock(
-                title = "Поворот у стены",
-                hint = "Современный сдвигает фигуру и всё равно поворачивает. Классический отменяет поворот, если она не влезает.",
-            ) {
-                ChipRow {
-                    ChoiceChip("Современный", rules.rotation == RotationSystem.SRS) {
-                        edit { it.copy(rules = it.rules.copy(rotation = RotationSystem.SRS)) }
-                    }
-                    ChoiceChip("Классический", rules.rotation == RotationSystem.CLASSIC) {
-                        edit { it.copy(rules = it.rules.copy(rotation = RotationSystem.CLASSIC)) }
-                    }
-                }
-            }
-            RuleBlock(
-                title = "Какие фигуры выпадают",
-                hint = "«Все семь по очереди» не повторяет фигуру, пока не выпадут остальные. «Реже повтор» перебрасывает такую же один раз.",
-            ) {
-                ChipRow {
-                    ChoiceChip("Все семь по очереди", rules.generator == Generator.BAG) {
-                        edit { it.copy(rules = it.rules.copy(generator = Generator.BAG)) }
-                    }
-                    ChoiceChip("Реже повтор", rules.generator == Generator.REROLL) {
-                        edit { it.copy(rules = it.rules.copy(generator = Generator.REROLL)) }
-                    }
-                    ChoiceChip("Как повезёт", rules.generator == Generator.UNIFORM) {
-                        edit { it.copy(rules = it.rules.copy(generator = Generator.UNIFORM)) }
-                    }
-                }
-            }
-            RuleBlock(
-                title = "Сколько фигур видно дальше",
-                hint = "Стопка справа от поля.",
-            ) {
-                ChipRow {
-                    ChoiceChip("Одна", rules.queueSize == 1) {
-                        edit { it.copy(rules = it.rules.copy(queueSize = 1)) }
-                    }
-                    ChoiceChip("Пять", rules.queueSize == 5) {
-                        edit { it.copy(rules = it.rules.copy(queueSize = 5)) }
-                    }
-                }
-            }
-            RuleBlock(
-                title = "Когда фигура фиксируется",
-                hint = "«Можно подвинуть» даёт полсекунды после приземления, чтобы завести её в нишу.",
-            ) {
-                ChipRow {
-                    ChoiceChip("Сразу", rules.lockDelayMs == 0) {
-                        edit { it.copy(rules = it.rules.copy(lockDelayMs = 0, maxLockResets = 0)) }
-                    }
-                    ChoiceChip("Можно подвинуть", rules.lockDelayMs > 0) {
-                        edit { it.copy(rules = it.rules.copy(lockDelayMs = 500, maxLockResets = 15)) }
-                    }
-                }
-            }
-            RuleBlock(
-                title = "Подсчёт очков",
-                hint = "Классический — как в старых тетрисах. Современный учитывает комбо и T-spin.",
-            ) {
-                ChipRow {
-                    ChoiceChip("Классический", rules.scoreTable == ScoreTable.CLASSIC) {
-                        edit { it.copy(rules = it.rules.copy(scoreTable = ScoreTable.CLASSIC)) }
-                    }
-                    ChoiceChip("Современный", rules.scoreTable == ScoreTable.GUIDELINE) {
-                        edit { it.copy(rules = it.rules.copy(scoreTable = ScoreTable.GUIDELINE)) }
-                    }
-                }
-            }
-            ToggleRow(
-                label = "Запас",
-                hint = "Отложить фигуру и вернуть её позже. Кнопка H и свайп вверх.",
-                checked = rules.hold,
-            ) { value ->
-                edit { it.copy(rules = it.rules.copy(hold = value)) }
-            }
-            ToggleRow(
-                label = "Призрак",
-                hint = "Показывает, куда фигура упадёт.",
-                checked = rules.ghost,
-            ) { value ->
-                edit { it.copy(rules = it.rules.copy(ghost = value)) }
-            }
-            ToggleRow(
-                label = "Жёсткий сброс",
-                hint = "Резкий свайп вниз роняет фигуру до конца. Медленный свайп опускает её плавно.",
-                checked = rules.hardDrop,
-            ) { value ->
-                edit { it.copy(rules = it.rules.copy(hardDrop = value)) }
-            }
-        }
-        Spacer(Modifier.height(18.dp))
+    SettingsPage("Настройки") {
         Fold("Звук") {
             ToggleRow(
                 label = "Музыка",
@@ -296,6 +174,150 @@ fun SettingsScreen(
             edit { it.copy(prikolMode = value) }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+fun RulesSettingsScreen(
+    state: SettingsState,
+    edit: ((Settings) -> Settings) -> Unit,
+    onSelectBuiltIn: (Preset) -> Unit,
+    onSelectSaved: (String) -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val settings = state.settings
+    val rules = settings.rules
+    val activePresetName = state.activeSavedPreset?.name ?: presetTitle(state.activeBuiltIn ?: Preset.CUSTOM)
+    SettingsPage("Свободный") {
+        Fold("Пресет", summary = activePresetName) {
+            PresetSettings(state, onSelectBuiltIn, onSelectSaved, onSave, onDelete)
+        }
+        Spacer(Modifier.height(18.dp))
+        Fold("Правила") {
+            RuleBlock(
+                title = "Поворот у стены",
+                hint = "Современный сдвигает фигуру и всё равно поворачивает. Классический отменяет поворот, если она не влезает.",
+            ) {
+                ChipRow {
+                    ChoiceChip("Современный", rules.rotation == RotationSystem.SRS) {
+                        edit { it.copy(rules = it.rules.copy(rotation = RotationSystem.SRS)) }
+                    }
+                    ChoiceChip("Классический", rules.rotation == RotationSystem.CLASSIC) {
+                        edit { it.copy(rules = it.rules.copy(rotation = RotationSystem.CLASSIC)) }
+                    }
+                }
+            }
+            RuleBlock(
+                title = "Какие фигуры выпадают",
+                hint = "«Все семь по очереди» не повторяет фигуру, пока не выпадут остальные. «Реже повтор» перебрасывает такую же один раз.",
+            ) {
+                ChipRow {
+                    ChoiceChip("Все семь по очереди", rules.generator == Generator.BAG) {
+                        edit { it.copy(rules = it.rules.copy(generator = Generator.BAG)) }
+                    }
+                    ChoiceChip("Реже повтор", rules.generator == Generator.REROLL) {
+                        edit { it.copy(rules = it.rules.copy(generator = Generator.REROLL)) }
+                    }
+                    ChoiceChip("Как повезёт", rules.generator == Generator.UNIFORM) {
+                        edit { it.copy(rules = it.rules.copy(generator = Generator.UNIFORM)) }
+                    }
+                }
+            }
+            RuleBlock(
+                title = "Сколько фигур видно дальше",
+                hint = "Стопка справа от поля.",
+            ) {
+                ChipRow {
+                    ChoiceChip("Одна", rules.queueSize == 1) {
+                        edit { it.copy(rules = it.rules.copy(queueSize = 1)) }
+                    }
+                    ChoiceChip("Пять", rules.queueSize == 5) {
+                        edit { it.copy(rules = it.rules.copy(queueSize = 5)) }
+                    }
+                }
+            }
+            RuleBlock(
+                title = "Когда фигура фиксируется",
+                hint = "«Можно подвинуть» даёт полсекунды после приземления, чтобы завести её в нишу.",
+            ) {
+                ChipRow {
+                    ChoiceChip("Сразу", rules.lockDelayMs == 0) {
+                        edit { it.copy(rules = it.rules.copy(lockDelayMs = 0, maxLockResets = 0)) }
+                    }
+                    ChoiceChip("Можно подвинуть", rules.lockDelayMs > 0) {
+                        edit { it.copy(rules = it.rules.copy(lockDelayMs = 500, maxLockResets = 15)) }
+                    }
+                }
+            }
+            RuleBlock(
+                title = "Подсчёт очков",
+                hint = "Классический — как в старых тетрисах. Современный учитывает комбо и T-spin.",
+            ) {
+                ChipRow {
+                    ChoiceChip("Классический", rules.scoreTable == ScoreTable.CLASSIC) {
+                        edit { it.copy(rules = it.rules.copy(scoreTable = ScoreTable.CLASSIC)) }
+                    }
+                    ChoiceChip("Современный", rules.scoreTable == ScoreTable.GUIDELINE) {
+                        edit { it.copy(rules = it.rules.copy(scoreTable = ScoreTable.GUIDELINE)) }
+                    }
+                }
+            }
+            ToggleRow(
+                label = "Запас",
+                hint = "Отложить фигуру и вернуть её позже. Кнопка H и свайп вверх.",
+                checked = rules.hold,
+            ) { value ->
+                edit { it.copy(rules = it.rules.copy(hold = value)) }
+            }
+            ToggleRow(
+                label = "Призрак",
+                hint = "Показывает, куда фигура упадёт.",
+                checked = rules.ghost,
+            ) { value ->
+                edit { it.copy(rules = it.rules.copy(ghost = value)) }
+            }
+            ToggleRow(
+                label = "Жёсткий сброс",
+                hint = "Резкий свайп вниз роняет фигуру до конца. Медленный свайп опускает её плавно.",
+                checked = rules.hardDrop,
+            ) { value ->
+                edit { it.copy(rules = it.rules.copy(hardDrop = value)) }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Plate(label = "Назад", onClick = onBack)
+    }
+}
+
+@Composable
+private fun SettingsPage(title: String, content: @Composable SettingsSections.() -> Unit) {
+    val visuals = LocalVisuals.current
+    val sections = remember { SettingsSections() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        sections.content()
+    }
+}
+
+private class SettingsSections {
+    private var openSection by mutableStateOf<String?>(null)
+
+    @Composable
+    fun Fold(title: String, summary: String? = null, content: @Composable () -> Unit) {
+        Section(
+            title = if (summary == null) title else "$title · $summary",
+            expanded = openSection == title,
+            onToggle = { openSection = if (openSection == title) null else title },
+            content = content,
+        )
     }
 }
 

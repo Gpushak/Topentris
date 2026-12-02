@@ -1,5 +1,6 @@
 package com.topentris.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -28,7 +29,7 @@ import com.topentris.game.MatchSave
 import com.topentris.game.SettingsState
 import kotlinx.coroutines.launch
 
-private enum class Page { MENU, GAME, SETTINGS, RECORDS }
+private enum class Page { MENU, MODES, GAME, SETTINGS, RULES, RECORDS }
 
 private data class Session(
     val rules: GameConfig,
@@ -83,25 +84,20 @@ fun TopentrisApp(repository: SettingsRepository) {
         effects.setVolume(settings.sfxVolume / 100f)
     }
 
+    val onMenuBack: () -> Unit = {
+        page = when (page) {
+            Page.RULES, Page.RECORDS -> Page.MODES
+            else -> Page.MENU
+        }
+    }
+    BackHandler(enabled = page != Page.MENU && page != Page.GAME, onBack = onMenuBack)
+
     TopentrisTheme(settings.visualStyle) {
         Surface(Modifier.fillMaxSize(), color = LocalVisuals.current.background) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 when (page) {
                     Page.MENU -> MenuScreen(
-                        onPlay = {
-                            scope.launch { repository.clearMatch() }
-                            session = Session(
-                                rules = settings.rules,
-                                controls = settings.controls,
-                                scorePopups = settings.scorePopups,
-                                splitRotate = settings.splitRotate,
-                                showButtons = settings.showButtons,
-                                prikolMode = settings.prikolMode,
-                                id = nextId,
-                            )
-                            nextId += 1
-                            page = Page.GAME
-                        },
+                        onNewGame = { page = Page.MODES },
                         onContinue = saved?.let { save ->
                             {
                                 session = Session(
@@ -119,16 +115,33 @@ fun TopentrisApp(repository: SettingsRepository) {
                             }
                         },
                         onSettings = { page = Page.SETTINGS },
+                    )
+                    Page.MODES -> ModeSelectionScreen(
+                        onPlay = {
+                            scope.launch { repository.clearMatch() }
+                            session = Session(
+                                rules = settings.rules,
+                                controls = settings.controls,
+                                scorePopups = settings.scorePopups,
+                                splitRotate = settings.splitRotate,
+                                showButtons = settings.showButtons,
+                                prikolMode = settings.prikolMode,
+                                id = nextId,
+                            )
+                            nextId += 1
+                            page = Page.GAME
+                        },
+                        onRules = { page = Page.RULES },
                         onRecords = { page = Page.RECORDS },
+                        onBack = onMenuBack,
                     )
                     Page.GAME -> {
                         val current = session
                         if (current == null) {
                             MenuScreen(
-                                onPlay = { page = Page.MENU },
+                                onNewGame = { page = Page.MODES },
                                 onContinue = null,
                                 onSettings = { page = Page.SETTINGS },
-                                onRecords = { page = Page.RECORDS },
                             )
                         } else {
                             GameScreen(
@@ -154,17 +167,22 @@ fun TopentrisApp(repository: SettingsRepository) {
                         }
                     }
                     Page.SETTINGS -> SettingsScreen(
+                        settings = settings,
+                        edit = { transform -> scope.launch { repository.update(transform) } },
+                        onBack = onMenuBack,
+                    )
+                    Page.RULES -> RulesSettingsScreen(
                         state = settingsState,
                         edit = { transform -> scope.launch { repository.update(transform) } },
                         onSelectBuiltIn = { preset -> scope.launch { repository.selectBuiltIn(preset) } },
                         onSelectSaved = { name -> scope.launch { repository.selectSavedPreset(name) } },
                         onSave = { name -> scope.launch { repository.savePreset(name) } },
                         onDelete = { name -> scope.launch { repository.deletePreset(name) } },
-                        onBack = { page = Page.MENU },
+                        onBack = onMenuBack,
                     )
                     Page.RECORDS -> RecordsScreen(
                         repository = repository,
-                        onBack = { page = Page.MENU },
+                        onBack = onMenuBack,
                     )
                 }
             }

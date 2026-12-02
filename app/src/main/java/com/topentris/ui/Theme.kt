@@ -22,6 +22,7 @@ internal val VisualStyle.title: String
         VisualStyle.SIMPLE -> "Простой"
         VisualStyle.NEON -> "Ночной неон"
         VisualStyle.LCD -> "Карманный ЖК"
+        VisualStyle.OLIVE_LCD -> "Оливковый ЖК"
     }
 
 internal class Visuals(
@@ -42,13 +43,15 @@ internal class Visuals(
     val drop: Color,
     val dropText: Color,
     val scrim: Color,
+    val bezelOuter: Color = panel,
+    val bezelInner: Color = edge,
 ) {
-    val lcd = style == VisualStyle.LCD
+    val lcd = style == VisualStyle.LCD || style == VisualStyle.OLIVE_LCD
     val simple = style == VisualStyle.SIMPLE
     val plateRadius = when (style) {
         VisualStyle.SIMPLE -> 12.dp
         VisualStyle.NEON -> 7.dp
-        VisualStyle.LCD -> 10.dp
+        VisualStyle.LCD, VisualStyle.OLIVE_LCD -> 10.dp
     }
     val displayFont = if (lcd) FontFamily.Monospace else FontFamily.Default
 
@@ -75,6 +78,11 @@ internal class Visuals(
             Piece.I, Piece.O -> Color(0xFF516034)
             Piece.T, Piece.J -> Color(0xFF303D22)
             Piece.S, Piece.Z, Piece.L -> Color(0xFF434E29)
+        }
+        VisualStyle.OLIVE_LCD -> when (type) {
+            Piece.I, Piece.O -> Color(0xFF94B77F)
+            Piece.T, Piece.J -> Color(0xFFB9D896)
+            Piece.S, Piece.Z, Piece.L -> Color(0xFF719269)
         }
     }
 }
@@ -137,6 +145,29 @@ private val Lcd = Visuals(
     drop = Color(0xFF4D562F),
     dropText = Color(0xFFFFF3D6),
     scrim = Color(0xEDE5D9BF),
+    bezelOuter = Color(0xFFADA482),
+    bezelInner = Color(0xFFA5A575),
+)
+
+private val OliveLcd = Visuals(
+    style = VisualStyle.OLIVE_LCD,
+    background = Color(0xFF20251F),
+    panel = Color(0xFF282F26),
+    field = Color(0xFF111A15),
+    grid = Color(0xFF27382B),
+    accent = Color(0xFFA9C58A),
+    onAccent = Color(0xFF111A15),
+    text = Color(0xFFD5E4C9),
+    muted = Color(0xFFA1B095),
+    key = Color(0xFF303B2D),
+    keyPressed = Color(0xFF3A4A35),
+    edge = Color(0xFF48564A),
+    keyBase = Color(0xFF141A14),
+    keyText = Color(0xFFD5E4C9),
+    drop = Color(0xFFA9C58A),
+    dropText = Color(0xFF111A15),
+    scrim = Color(0xED20251F),
+    bezelOuter = Color(0xFF384237),
 )
 
 internal val LocalVisuals = staticCompositionLocalOf { Simple }
@@ -147,33 +178,30 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
         VisualStyle.SIMPLE -> Simple
         VisualStyle.NEON -> Neon
         VisualStyle.LCD -> Lcd
+        VisualStyle.OLIVE_LCD -> OliveLcd
     }
+    val lightBackground = style == VisualStyle.LCD
+    val baseScheme = (if (lightBackground) lightColorScheme() else darkColorScheme()).copy(
+        primary = visuals.accent,
+        onPrimary = visuals.onAccent,
+        secondary = if (visuals.lcd) visuals.accent else visuals.text,
+        background = visuals.background,
+        onBackground = visuals.text,
+        surface = visuals.panel,
+        onSurface = visuals.text,
+    )
     val scheme = if (visuals.lcd) {
-        lightColorScheme(
-            primary = visuals.accent,
-            onPrimary = visuals.onAccent,
-            secondary = visuals.accent,
+        baseScheme.copy(
             secondaryContainer = visuals.field,
             onSecondaryContainer = visuals.text,
-            background = visuals.background,
-            onBackground = visuals.text,
-            surface = visuals.panel,
             surfaceContainerHigh = visuals.panel,
-            onSurface = visuals.text,
+            surfaceContainerHighest = if (lightBackground) baseScheme.surfaceContainerHighest else visuals.key,
             surfaceVariant = visuals.panel,
             onSurfaceVariant = visuals.muted,
             outline = visuals.edge,
         )
     } else {
-        darkColorScheme(
-            primary = visuals.accent,
-            onPrimary = visuals.onAccent,
-            background = visuals.background,
-            onBackground = visuals.text,
-            surface = visuals.panel,
-            onSurface = visuals.text,
-            secondary = visuals.text,
-        )
+        baseScheme
     }
     val view = LocalView.current
     SideEffect {
@@ -182,8 +210,8 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
             window.statusBarColor = visuals.background.toArgb()
             window.navigationBarColor = visuals.background.toArgb()
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = visuals.lcd
-                isAppearanceLightNavigationBars = visuals.lcd
+                isAppearanceLightStatusBars = lightBackground
+                isAppearanceLightNavigationBars = lightBackground
             }
         }
     }

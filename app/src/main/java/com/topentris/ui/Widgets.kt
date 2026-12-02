@@ -2,6 +2,7 @@ package com.topentris.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,7 +43,44 @@ fun Plate(
     label: String,
     modifier: Modifier = Modifier,
     accent: Boolean = false,
+    centered: Boolean = false,
     onClick: () -> Unit,
+) {
+    val visuals = LocalVisuals.current
+    PlateSurface(
+        modifier = modifier,
+        accent = accent,
+        alignment = if (centered) Alignment.Center else Alignment.CenterStart,
+        onClick = onClick,
+    ) {
+        Text(
+            text = label,
+            color = if (accent) visuals.onAccent else visuals.text,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+internal fun IconPlate(icon: Int, label: String, modifier: Modifier, onClick: () -> Unit) {
+    PlateSurface(modifier = modifier, accent = false, alignment = Alignment.Center, onClick = onClick) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = LocalVisuals.current.text,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlateSurface(
+    modifier: Modifier,
+    accent: Boolean,
+    alignment: Alignment,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val visuals = LocalVisuals.current
     val shape = RoundedCornerShape(visuals.plateRadius)
@@ -49,16 +91,11 @@ fun Plate(
             .clip(shape)
             .background(if (accent) visuals.accent else visuals.panel)
             .then(if (!visuals.simple && !accent) Modifier.border(1.dp, visuals.edge, shape) else Modifier)
-            .tap(onClick)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 16.dp, horizontal = 18.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = alignment,
     ) {
-        Text(
-            text = label,
-            color = if (accent) visuals.onAccent else visuals.text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        content()
     }
 }
 

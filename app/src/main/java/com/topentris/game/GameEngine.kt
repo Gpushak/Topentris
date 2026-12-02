@@ -37,7 +37,7 @@ class GameEngine(
     private var landedThisFrame = false
     private var lockedThisAction = false
     private val feedback = linkedSetOf<Feedback>()
-    private var clearedRows = emptyList<Int>()
+    private var clearedRowContents = emptyList<ClearedRow>()
     private var popupPoints = 0
     private var popupRow = ROWS / 2
     private var hardDropPoints = 0
@@ -110,7 +110,7 @@ class GameEngine(
 
     fun frame(dtMillis: Double, input: FrameInput = FrameInput(), softDropMs: Double = 50.0): GameSnapshot {
         feedback.clear()
-        clearedRows = emptyList()
+        clearedRowContents = emptyList()
         popupPoints = 0
         hardDropPoints = 0
         landedThisFrame = false
@@ -192,9 +192,9 @@ class GameEngine(
             lines = lines,
             state = state,
             feedback = feedback.toSet(),
-            clearedRows = clearedRows,
             popupPoints = popupPoints,
             popupRow = popupRow,
+            clearedRowContents = clearedRowContents,
         )
     }
 
@@ -418,8 +418,8 @@ class GameEngine(
                 grid[cell.y + buffer][cell.x] = piece.type
             }
         }
-        clearedRows = clearFullRows()
-        val cleared = clearedRows.size
+        clearedRowContents = clearFullRows()
+        val cleared = clearedRowContents.size
         val scoringLevel = level
         var gained = if (spin) {
             tSpinBase(cleared) * scoringLevel
@@ -441,7 +441,7 @@ class GameEngine(
         addScore(gained)
         if (gained > 0) popupPoints = gained + hardDropPoints
         popupRow = if (cleared > 0) {
-            clearedRows.sum() / cleared
+            clearedRowContents.sumOf { it.y } / cleared
         } else {
             val rows = cellsOf(piece).map { it.y }.filter { it in 0 until ROWS }
             if (rows.isEmpty()) ROWS / 2 else rows.sum() / rows.size
@@ -456,15 +456,17 @@ class GameEngine(
         spawn(keepHoldUsed = false)
     }
 
-    private fun clearFullRows(): List<Int> {
-        val full = mutableListOf<Int>()
+    private fun clearFullRows(): List<ClearedRow> {
+        val full = mutableListOf<ClearedRow>()
         for (y in -buffer until ROWS) {
-            if ((0 until COLS).all { x -> grid[y + buffer][x] != null }) full.add(y)
+            val row = grid[y + buffer]
+            if (row.all { it != null }) full.add(ClearedRow(y, row.filterNotNull()))
         }
         if (full.isEmpty()) return full
+        val fullRows = full.map { it.y }
         val kept = mutableListOf<Triple<Int, Int, Piece>>()
         for (y in -buffer until ROWS) {
-            if (y in full) continue
+            if (y in fullRows) continue
             for (x in 0 until COLS) {
                 val type = grid[y + buffer][x] ?: continue
                 kept.add(Triple(x, y, type))
@@ -472,7 +474,7 @@ class GameEngine(
         }
         for (row in grid) row.fill(null)
         for ((x, y, type) in kept) {
-            val fall = full.count { it > y }
+            val fall = fullRows.count { it > y }
             val nextY = y + fall
             if (nextY in -buffer until ROWS) grid[nextY + buffer][x] = type
         }
