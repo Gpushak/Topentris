@@ -9,6 +9,19 @@ import org.junit.Test
 
 class RotationTest {
     @Test
+    fun repeatedMidairRotationsPreserveGravity() {
+        val engine = GameEngine(GameConfig.guideline())
+        engine.debugPiece(Piece.T, rotation = 0, x = 3, y = 4)
+
+        repeat(8) {
+            val frame = engine.frame(250.0, FrameInput(rotateCw = true))
+            assertTrue(frame.feedback.contains(Feedback.ROTATE))
+        }
+
+        assertEquals(Rotation.cells(Piece.T, 0, 3, 6).toSet(), engine.snapshot().active.toSet())
+    }
+
+    @Test
     fun orientationsAreClockwiseAroundTheBoxCenter() {
         for (piece in Piece.entries) {
             if (piece == Piece.O) continue

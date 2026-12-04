@@ -400,7 +400,7 @@ class GameEngine(
                 lockMs = 0.0
                 locking = true
             }
-        } else {
+        } else if (wasLocking) {
             locking = false
             lockMs = 0.0
             lockResets = 0
