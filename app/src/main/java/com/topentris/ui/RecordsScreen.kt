@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topentris.data.Records
 import com.topentris.data.SettingsRepository
+import com.topentris.game.GameMode
 import com.topentris.game.Preset
+import java.math.BigDecimal
 
 @Composable
-fun RecordsScreen(repository: SettingsRepository, onBack: () -> Unit) {
+fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> Unit) {
     val visuals = LocalVisuals.current
     val records by repository.records.collectAsState(initial = Records())
     Column(
@@ -33,13 +35,35 @@ fun RecordsScreen(repository: SettingsRepository, onBack: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Text("Рекорды", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Топ-5 по пресетам и режиму", color = visuals.muted, fontSize = 14.sp)
+        val title = if (mode != GameMode.FREE) "Рекорды · ${mode.title}" else "Рекорды"
+        Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        val subtitle = if (mode != GameMode.FREE) "Топ-5" else "Топ-5 по пресетам и режиму"
+        Text(subtitle, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.height(18.dp))
-        Preset.entries.forEach { preset ->
-            RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty())
+        if (mode == GameMode.ZEN) {
+            if (records.zen.isEmpty()) {
+                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+            }
+            records.zen.forEachIndexed { index, record ->
+                RecordRow(index + 1, record.score, formatZenTempo(record.fallMs))
+            }
+        } else if (mode == GameMode.SURVIVAL) {
+            if (records.survival.isEmpty()) {
+                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+            }
+            records.survival.forEachIndexed { index, record ->
+                RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true))
+            }
+            if (records.legacySurvival.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                RecordGroup("Прежние рекорды по очкам", records.legacySurvival)
+            }
+        } else {
+            Preset.entries.forEach { preset ->
+                RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty())
+            }
+            RecordGroup(PrikolModeTitle, records.prikol)
         }
-        RecordGroup(PrikolModeTitle, records.prikol)
         Spacer(Modifier.height(20.dp))
         Plate(label = "Назад", onClick = onBack)
     }
@@ -59,10 +83,29 @@ private fun RecordGroup(title: String, scores: List<Int>) {
         Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
         return
     }
-    scores.forEachIndexed { index, score ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${index + 1}", color = visuals.muted, fontFamily = FontFamily.Monospace)
-            Text(formatScore(score), color = visuals.text, fontFamily = FontFamily.Monospace, fontSize = 16.sp)
-        }
+    scores.forEachIndexed { index, score -> RecordRow(index + 1, score) }
+}
+
+@Composable
+private fun RecordRow(place: Int, score: Int, detail: String? = null) {
+    val visuals = LocalVisuals.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(place.toString(), color = visuals.muted, fontFamily = FontFamily.Monospace)
+        if (detail != null) Text(detail, color = visuals.muted, fontSize = 14.sp)
+        Spacer(Modifier.weight(1f))
+        Text(formatScore(score), color = visuals.text, fontFamily = FontFamily.Monospace, fontSize = 16.sp)
     }
+}
+
+internal fun formatZenTempo(fallMs: Int): String =
+    BigDecimal.valueOf(fallMs.toLong(), 3).stripTrailingZeros().toPlainString().replace('.', ',') + " с/клетку"
+
+internal fun formatSurvivalTime(ms: Long, precise: Boolean = false): String {
+    val minutes = (ms / 60_000).toString().padStart(2, '0')
+    val seconds = (ms / 1_000 % 60).toString().padStart(2, '0')
+    val fraction = (ms % 1_000).toString().padStart(3, '0')
+    return if (precise) "$minutes:$seconds.$fraction" else "$minutes:$seconds"
 }

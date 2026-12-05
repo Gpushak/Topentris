@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.topentris.game.GameMode
 import com.topentris.game.Generator
 import com.topentris.game.Preset
 import com.topentris.game.RotationSystem
@@ -41,6 +42,8 @@ import com.topentris.game.ScoreTable
 import com.topentris.game.Settings
 import com.topentris.game.SettingsState
 import com.topentris.game.VisualStyle
+import com.topentris.game.ZenTempo
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -128,37 +131,6 @@ fun SettingsScreen(
             ) { value ->
                 edit { it.copy(splitRotate = value) }
             }
-            SliderRow(
-                title = "Пауза перед автосдвигом",
-                valueLabel = "${settings.controls.dasMs} мс",
-                hint = "После первого шага влево или вправо фигура ждёт, потом едет сама, пока кнопка зажата.",
-                value = settings.controls.dasMs,
-                range = 0f..300f,
-            ) { value ->
-                edit { it.copy(controls = it.controls.copy(dasMs = value)) }
-            }
-            SliderRow(
-                title = "Как часто повторять шаг",
-                valueLabel = if (settings.controls.arrMs == 0) "каждый кадр" else "каждые ${settings.controls.arrMs} мс",
-                hint = "0 — фигура едет без пауз. Больше — медленнее и точнее.",
-                value = settings.controls.arrMs,
-                range = 0f..100f,
-            ) { value ->
-                edit { it.copy(controls = it.controls.copy(arrMs = value)) }
-            }
-            SliderRow(
-                title = "Плавность мягкого сброса",
-                valueLabel = if (settings.controls.softDropMs == 0) {
-                    "клетка каждый кадр"
-                } else {
-                    "клетка за ${settings.controls.softDropMs} мс"
-                },
-                hint = "Кнопка вниз и медленный свайп. Больше миллисекунд — спокойнее, успеваете завести фигуру в нишу.",
-                value = settings.controls.softDropMs,
-                range = 0f..200f,
-            ) { value ->
-                edit { it.copy(controls = it.controls.copy(softDropMs = value)) }
-            }
             ToggleRow(
                 label = "Вибрация",
                 hint = "Короткий отклик на поворот, фиксацию и жёсткий сброс.",
@@ -179,7 +151,9 @@ fun SettingsScreen(
 
 @Composable
 fun RulesSettingsScreen(
+    mode: GameMode,
     state: SettingsState,
+    onZenFallMsChange: (Int) -> Unit,
     edit: ((Settings) -> Settings) -> Unit,
     onSelectBuiltIn: (Preset) -> Unit,
     onSelectSaved: (String) -> Unit,
@@ -190,7 +164,18 @@ fun RulesSettingsScreen(
     val settings = state.settings
     val rules = settings.rules
     val activePresetName = state.activeSavedPreset?.name ?: presetTitle(state.activeBuiltIn ?: Preset.CUSTOM)
-    SettingsPage("Свободный") {
+    SettingsPage(mode.title) {
+        if (mode == GameMode.ZEN) {
+            SliderRow(
+                title = "Темп падения",
+                valueLabel = formatZenTempo(state.zenFallMs),
+                value = state.zenFallMs,
+                range = ZenTempo.MIN_MS.toFloat()..ZenTempo.MAX_MS.toFloat(),
+                steps = (ZenTempo.MAX_MS - ZenTempo.MIN_MS) / ZenTempo.STEP_MS - 1,
+                onChange = onZenFallMsChange,
+            )
+            Spacer(Modifier.height(18.dp))
+        }
         Fold("Пресет", summary = activePresetName) {
             PresetSettings(state, onSelectBuiltIn, onSelectSaved, onSave, onDelete)
         }
@@ -284,6 +269,37 @@ fun RulesSettingsScreen(
                 checked = rules.hardDrop,
             ) { value ->
                 edit { it.copy(rules = it.rules.copy(hardDrop = value)) }
+            }
+            SliderRow(
+                title = "Пауза перед автосдвигом",
+                valueLabel = "${settings.controls.dasMs} мс",
+                hint = "После первого шага влево или вправо фигура ждёт, потом едет сама, пока кнопка зажата.",
+                value = settings.controls.dasMs,
+                range = 0f..300f,
+            ) { value ->
+                edit { it.copy(controls = it.controls.copy(dasMs = value)) }
+            }
+            SliderRow(
+                title = "Как часто повторять шаг",
+                valueLabel = if (settings.controls.arrMs == 0) "каждый кадр" else "каждые ${settings.controls.arrMs} мс",
+                hint = "0 — фигура едет без пауз. Больше — медленнее и точнее.",
+                value = settings.controls.arrMs,
+                range = 0f..100f,
+            ) { value ->
+                edit { it.copy(controls = it.controls.copy(arrMs = value)) }
+            }
+            SliderRow(
+                title = "Плавность мягкого сброса",
+                valueLabel = if (settings.controls.softDropMs == 0) {
+                    "клетка каждый кадр"
+                } else {
+                    "клетка за ${settings.controls.softDropMs} мс"
+                },
+                hint = "Кнопка вниз и медленный свайп. Больше миллисекунд — спокойнее, успеваете завести фигуру в нишу.",
+                value = settings.controls.softDropMs,
+                range = 0f..200f,
+            ) { value ->
+                edit { it.copy(controls = it.controls.copy(softDropMs = value)) }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -464,6 +480,7 @@ private fun SliderRow(
     hint: String? = null,
     value: Int,
     range: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
     onChange: (Int) -> Unit,
 ) {
     val visuals = LocalVisuals.current
@@ -472,13 +489,14 @@ private fun SliderRow(
     if (hint != null) Text(hint, color = visuals.muted, fontSize = 12.sp)
     Slider(
         value = value.toFloat(),
-        onValueChange = { onChange(it.toInt()) },
+        onValueChange = { onChange(if (steps == 0) it.toInt() else it.roundToInt()) },
         valueRange = range,
+        steps = steps,
     )
 }
 
 private fun presetBlurb(preset: Preset): String = when (preset) {
-    Preset.AUTHOR -> "Набор по умолчанию: современный поворот и очки, повтор реже, одна следующая фигура, можно подвинуть после приземления."
+    Preset.AUTHOR -> "Набор по умолчанию: современный поворот и очки, повтор реже, пять следующих фигур, можно подвинуть после приземления."
     Preset.GUIDELINE -> "Современные правила: поворот у стены, запас, призрак и пауза после приземления."
     Preset.GAME_BOY -> "Как на Game Boy: без выталкивания из стены, одна следующая фигура, фиксация сразу."
     Preset.NES -> "Как на NES: четыре поворота, повтор выпадает реже, скорость старой приставки."

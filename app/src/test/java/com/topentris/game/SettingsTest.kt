@@ -16,6 +16,18 @@ class SettingsTest {
     }
 
     @Test
+    fun authorPresetUsesFivePreviewsAndTimingChangesKeepVibrationGlobal() {
+        val settings = Settings(controls = ControlConfig(vibration = false))
+        assertEquals(5, settings.rules.queueSize)
+        assertEquals(Preset.AUTHOR, SettingsState(settings).activeBuiltIn)
+
+        val applied = settings.applyConfiguration(
+            GameplaySettings(GameConfig.nes(), controls = ControlConfig(dasMs = 150)),
+        )
+        assertEquals(ControlConfig(dasMs = 150, vibration = false), applied.controls)
+    }
+
+    @Test
     fun equivalentRulesSwitchDirectlyToAnotherBuiltIn() {
         val guideline = GameConfig.author().copy(generator = Generator.BAG, queueSize = 5).detectPreset()
         assertEquals(Preset.GUIDELINE, SettingsState(Settings(rules = guideline)).activeBuiltIn)

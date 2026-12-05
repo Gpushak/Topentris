@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -25,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topentris.R
+import com.topentris.game.GameMode
 
 @Composable
 fun MenuScreen(
@@ -65,12 +70,13 @@ fun MenuScreen(
 
 @Composable
 fun ModeSelectionScreen(
-    onPlay: () -> Unit,
-    onRules: () -> Unit,
-    onRecords: () -> Unit,
+    onPlay: (GameMode) -> Unit,
+    onRules: (GameMode) -> Unit,
+    onRecords: (GameMode) -> Unit,
     onBack: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
+    var showingSurvivalInfo by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -79,25 +85,47 @@ fun ModeSelectionScreen(
     ) {
         Text("Выбор режима", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconPlate(R.drawable.ic_records, "Рекорды", Modifier.width(60.dp), onClick = onRecords)
-            Plate(
-                label = "Свободный",
-                modifier = Modifier.weight(1f),
-                accent = true,
-                centered = true,
-                onClick = onPlay,
-            )
-            IconPlate(R.drawable.ic_rules, "Пресет и правила", Modifier.width(60.dp), onClick = onRules)
+        GameMode.entries.forEach { mode ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconPlate(R.drawable.ic_records, "Рекорды · ${mode.title}", Modifier.width(60.dp)) {
+                    onRecords(mode)
+                }
+                Plate(
+                    label = mode.title,
+                    modifier = Modifier.weight(1f),
+                    accent = true,
+                    centered = true,
+                    onClick = { onPlay(mode) },
+                )
+                if (mode == GameMode.SURVIVAL) {
+                    IconPlate(R.drawable.ic_info, "О режиме «${mode.title}»", Modifier.width(60.dp)) {
+                        showingSurvivalInfo = true
+                    }
+                } else {
+                    IconPlate(R.drawable.ic_rules, "Настройки · ${mode.title}", Modifier.width(60.dp)) {
+                        onRules(mode)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(12.dp))
         Plate(label = "Назад", onClick = onBack)
     }
+    if (showingSurvivalInfo) {
+        SurvivalInfoDialog(onDismiss = { showingSurvivalInfo = false })
+    }
 }
+
+internal val GameMode.title: String
+    get() = when (this) {
+        GameMode.FREE -> "Классический"
+        GameMode.ZEN -> "Дзен"
+        GameMode.SURVIVAL -> "Выживание"
+    }
 
 @Composable
 private fun MenuMarquee(visuals: Visuals) {

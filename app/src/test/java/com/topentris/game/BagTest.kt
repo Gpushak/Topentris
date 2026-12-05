@@ -13,8 +13,8 @@ class BagTest {
         val again = BagRandomizer { second.nextInt(it) }
         val dealt = List(14) { bags.next() }
         assertEquals(dealt, List(14) { again.next() })
-        assertEquals(Piece.entries.toSet(), dealt.take(7).toSet())
-        assertEquals(Piece.entries.toSet(), dealt.drop(7).take(7).toSet())
+        assertEquals(Piece.playable.toSet(), dealt.take(7).toSet())
+        assertEquals(Piece.playable.toSet(), dealt.drop(7).take(7).toSet())
     }
 
     @Test

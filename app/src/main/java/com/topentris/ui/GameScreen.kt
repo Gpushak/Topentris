@@ -1,5 +1,6 @@
 package com.topentris.ui
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.os.VibrationEffect
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.imageResource
@@ -85,6 +90,12 @@ import com.topentris.game.Feedback
 import com.topentris.game.FrameInput
 import com.topentris.game.GameConfig
 import com.topentris.game.GameEngine
+import com.topentris.game.GameMode
+import com.topentris.game.SURVIVAL_FLASH_MS
+import com.topentris.game.SURVIVAL_RISE_MS
+import com.topentris.game.SurvivalProgress
+import com.topentris.game.survivalFlashStrength
+import com.topentris.game.survivalMaxRows
 import com.topentris.game.GameSnapshot
 import com.topentris.game.MatchSave
 import com.topentris.game.Piece
@@ -95,11 +106,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.roundToInt
 
 @Composable
 fun GameScreen(
+    mode: GameMode,
     rules: GameConfig,
     controls: ControlConfig,
     sessionId: Int,
@@ -112,6 +127,7 @@ fun GameScreen(
     prikolMode: Boolean,
     prikolVolume: Float,
     resume: MatchSave?,
+    zenFallMs: Int?,
     onExit: () -> Unit,
     onRestart: () -> Unit,
 ) {
@@ -120,7 +136,12 @@ fun GameScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val engine = remember(sessionId) {
-        if (resume == null) GameEngine(rules) else GameEngine(rules, restored = resume)
+        GameEngine(
+            rules,
+            restored = resume,
+            zenFallMs = zenFallMs,
+            survival = mode == GameMode.SURVIVAL,
+        )
     }
     val live = remember(sessionId) { LiveInput() }
     val das = remember(sessionId) { DasController() }
@@ -130,6 +151,7 @@ fun GameScreen(
     val playing = snap.state == PlayState.PLAYING
     var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
     var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
+    var survivalRiseElapsedMs by remember(sessionId) { mutableDoubleStateOf(SURVIVAL_FLASH_MS) }
     val fieldInputEnabled = playing && lineClear == null
     val gameOver = snap.state == PlayState.GAME_OVER || (lineClear != null && engine.playState == PlayState.GAME_OVER)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -246,6 +268,9 @@ fun GameScreen(
                 val elapsed = if (last == 0L) 0L else now - last
                 val dt = if (last == 0L) 16.0 else elapsed.coerceAtMost(100_000_000L) / 1_000_000.0
                 last = now
+                if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
+                    survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
+                }
                 if (lineClear != null) {
                     live.discardActions()
                     if (engine.playState == PlayState.PLAYING) prikolEffects?.advance(dt)
@@ -266,7 +291,16 @@ fun GameScreen(
                     else prikolEffects.playLock(next.clearedLines)
                 }
                 if (next.state == PlayState.PLAYING) prikolEffects?.advance(dt)
-                if (next.clearedRowContents.isNotEmpty()) {
+                val waveRaised = next.survivalRise != snap.survivalRise
+                if (waveRaised) {
+                    survivalRiseElapsedMs = 0.0
+                    effects.playSurvivalRise()
+                } else if (next.state == PlayState.PLAYING &&
+                    next.survival?.warningFlashStartedSince(snap.survival) == true
+                ) {
+                    effects.playSurvivalWarning()
+                }
+                if (next.clearedRowContents.isNotEmpty() && !waveRaised) {
                     lineClear = LineClearAnimation(next.clearedRowContents, prikolMode)
                     lineClearElapsed = 0L
                     live.discardActions()
@@ -301,7 +335,17 @@ fun GameScreen(
         if (gameOver && !scoreSent) {
             scoreSent = true
             prikolEffects?.playLoss()
-            recordPlace = repository.submitScore(rules.preset, snap.score, prikolMode)
+            val finalSnapshot = engine.snapshot()
+            val survival = finalSnapshot.survival
+            recordPlace = when {
+                survival != null -> if (survival.ranked) {
+                    repository.submitSurvivalScore(survival.elapsedMs.toLong(), finalSnapshot.score)
+                } else {
+                    null
+                }
+                zenFallMs != null -> repository.submitZenScore(finalSnapshot.score, zenFallMs)
+                else -> repository.submitScore(rules.preset, finalSnapshot.score, prikolMode)
+            }
             repository.clearMatch()
         }
     }
@@ -342,10 +386,15 @@ fun GameScreen(
                             .fillMaxSize()
                             .pointerInput(sessionId, fieldInputEnabled) {
                                 if (fieldInputEnabled) watchField(live, board)
-                            },
+                            }
+                            .survivalIndicatorSemantics(snap.survival),
                     ) {
                         val clear = lineClear
-                        drawField(snap, prikolMode, visuals, tiles, clear, if (clear == null) 0L else lineClearElapsed)
+                        drawField(
+                            snap, prikolMode, visuals, tiles, clear,
+                            if (clear == null) 0L else lineClearElapsed,
+                            survivalRiseElapsedMs,
+                        )
                     }
                     if (visuals.lcd && scorePopups) {
                         floaters.lastOrNull()?.let { gain ->
@@ -367,7 +416,7 @@ fun GameScreen(
                             )
                         }
                     } else if (!visuals.lcd) {
-                        ScoreFloaters(floaters, clock, Modifier.fillMaxSize())
+                        ScoreFloaters(floaters, clock, snap.survival != null, Modifier.fillMaxSize())
                     }
                 }
             }
@@ -403,6 +452,10 @@ fun GameScreen(
                 append(formatScore(snap.score))
                 append("  ·  линии ")
                 append(snap.lines)
+                snap.survival?.let {
+                    append("\nВремя ")
+                    append(formatSurvivalTime(it.elapsedMs.toLong(), precise = true))
+                }
                 if (place != null) {
                     append("\nНовый рекорд, ")
                     append(place)
@@ -476,6 +529,13 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                     fontFamily = FontFamily.Monospace,
                 )
             }
+            snap.survival?.let {
+                Text(
+                    formatSurvivalTime(it.elapsedMs.toLong()),
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = label,
+                )
+            }
             Text(
                 "Ур. ${snap.level} · Лин. ${snap.lines}",
                 modifier = Modifier.align(Alignment.CenterVertically),
@@ -530,14 +590,14 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
 }
 
 @Composable
-private fun ScoreFloaters(floaters: List<ScoreFloater>, now: Long, modifier: Modifier) {
+private fun ScoreFloaters(floaters: List<ScoreFloater>, now: Long, survival: Boolean, modifier: Modifier) {
     if (floaters.isEmpty()) return
     val visuals = LocalVisuals.current
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        val metrics = fieldMetrics(widthPx, heightPx)
+        val metrics = fieldMetrics(widthPx, heightPx, survival)
         floaters.forEach { floater ->
             val age = ((now - floater.born).coerceAtLeast(0L) / 1_000_000f) / (POPUP_LIFE_NS / 1_000_000f)
             val t = age.coerceIn(0f, 1f)
@@ -581,7 +641,7 @@ private data class ScoreFloater(
 private const val POPUP_LIFE_NS = 1_000_000_000L
 
 @Composable
-private fun neonTiles(visuals: Visuals): ImageBitmap? =
+internal fun neonTiles(visuals: Visuals): ImageBitmap? =
     if (visuals.style == VisualStyle.NEON) ImageBitmap.imageResource(R.drawable.neon_tiles) else null
 
 @Composable
@@ -730,11 +790,15 @@ private fun DrawScope.drawField(
     tiles: ImageBitmap?,
     lineClear: LineClearAnimation?,
     elapsed: Long,
+    survivalRiseElapsedMs: Double,
 ) {
-    val metrics = fieldMetrics(size.width, size.height)
+    val metrics = fieldMetrics(size.width, size.height, snap.survival != null)
     if (metrics.cell <= 1f) return
     val origin = Offset(metrics.left, metrics.top)
     val dimensions = Size(metrics.cell * COLS, metrics.cell * ROWS)
+    val playing = snap.state == PlayState.PLAYING
+    val animateSurvival = snap.survival != null && ValueAnimator.areAnimatorsEnabled()
+    snap.survival?.let { drawSurvivalIndicator(metrics, it, visuals, playing && animateSurvival) }
     val usePrikolColors = prikolMode && visuals.simple
     drawRoundRect(
         color = if (usePrikolColors) Color(0xFF301034) else visuals.field,
@@ -770,10 +834,17 @@ private fun DrawScope.drawField(
         }
     }
     val remainingFall = lineClear?.remainingFall(elapsed) ?: 0f
+    val rise = snap.survivalRise
+    val riseOffset = if (rise != null && animateSurvival && survivalRiseElapsedMs < SURVIVAL_RISE_MS) {
+        val remaining = (1.0 - survivalRiseElapsedMs / SURVIVAL_RISE_MS).toFloat()
+        rise.rows * remaining * remaining * metrics.cell
+    } else {
+        0f
+    }
     clipRect(origin.x, origin.y, origin.x + dimensions.width, origin.y + dimensions.height) {
         for (y in 0 until ROWS) {
             val rowOffset = (lineClear?.sourceDistance(y) ?: 0) * remainingFall
-            val top = origin.y + (y - rowOffset) * metrics.cell
+            val top = origin.y + (y - rowOffset) * metrics.cell + riseOffset
             for (x in 0 until COLS) {
                 val type = snap.cellAt(x, y) ?: continue
                 block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles)
@@ -787,6 +858,40 @@ private fun DrawScope.drawField(
             paint(metrics, cell, falling, visuals, tiles, active = true)
         }
     }
+    if (playing) {
+        snap.survival?.let { progress ->
+            val strength = survivalFlashStrength(progress, survivalRiseElapsedMs, animateSurvival)
+            if (strength > 0f) {
+                drawSurvivalGlow(origin, dimensions, metrics.cell, visuals, strength)
+            }
+        }
+    }
+}
+
+internal fun DrawScope.drawSurvivalGlow(
+    origin: Offset,
+    fieldSize: Size,
+    cell: Float,
+    visuals: Visuals,
+    strength: Float,
+) {
+    val light = if (visuals.style == VisualStyle.LCD) visuals.onAccent else visuals.accent
+    val height = minOf(cell * 4.6f, fieldSize.height)
+    val bottom = origin.y + fieldSize.height
+    val top = bottom - height
+    val brush = Brush.verticalGradient(
+        0f to light.copy(alpha = 0f),
+        0.62f to light.copy(alpha = strength * 0.20f),
+        1f to light.copy(alpha = strength * 0.49f),
+        startY = top,
+        endY = bottom,
+    )
+    drawRoundRect(
+        brush = brush,
+        topLeft = Offset(origin.x, top),
+        size = Size(fieldSize.width, height),
+        cornerRadius = CornerRadius(6f),
+    )
 }
 
 private fun DrawScope.paint(
@@ -859,11 +964,69 @@ internal fun DrawScope.block(
             val inset = (cell - extent) / 2f
             drawImage(
                 tiles,
-                srcOffset = IntOffset(piece.ordinal * sprite, if (active) sprite else 0),
+                srcOffset = IntOffset(
+                    (if (piece == Piece.GARBAGE) Piece.I.ordinal else piece.ordinal) * sprite,
+                    if (active) sprite else 0,
+                ),
                 srcSize = IntSize(sprite, sprite),
                 dstOffset = IntOffset((x + inset).roundToInt(), (y + inset).roundToInt()),
                 dstSize = IntSize(extent, extent),
                 alpha = opacity,
+                colorFilter = if (piece == Piece.GARBAGE) GrayBlockFilter else null,
+            )
+        }
+        piece == Piece.GARBAGE -> drawRect(color, origin, dimensions)
+    }
+}
+
+private val GrayBlockFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+private fun Modifier.survivalIndicatorSemantics(progress: SurvivalProgress?): Modifier {
+    if (progress == null) return this
+    val seconds = ceil((progress.waveAtMs - progress.elapsedMs).coerceAtLeast(0.0) / 1000).toInt()
+    val maximum = survivalMaxRows(progress.waveAtMs)
+    return semantics {
+        contentDescription = "До волны: $seconds с. Рядов после отмен: ${progress.pendingRows}. Максимум: $maximum."
+    }
+}
+
+private fun DrawScope.drawSurvivalIndicator(
+    metrics: FieldMetrics,
+    progress: SurvivalProgress,
+    visuals: Visuals,
+    animate: Boolean,
+) {
+    val fieldHeight = metrics.cell * ROWS
+    val maximum = survivalMaxRows(progress.waveAtMs)
+    val segments = maximum.coerceAtMost((fieldHeight / 3f).toInt().coerceAtLeast(1))
+    val lit = if (segments == maximum) progress.pendingRows else
+        ceil(progress.pendingRows.toDouble() * segments / maximum).toInt()
+    val pitch = minOf(metrics.cell * 0.82f, fieldHeight / segments)
+    val width = metrics.cell * 0.30f
+    val left = metrics.left - metrics.cell * 0.46f
+    val bottom = metrics.top + fieldHeight
+    val height = (pitch * 0.82f).coerceAtLeast(1f)
+    val radius = CornerRadius(if (visuals.lcd) 0f else width * 0.22f)
+    val pulseElapsed = (5.0 - (progress.waveAtMs - progress.elapsedMs) / 1000).coerceIn(0.0, 5.0)
+    val phase = 0.55 * pulseElapsed + 0.085 * pulseElapsed * pulseElapsed
+    val alpha = if (animate && pulseElapsed > 0) {
+        (0.80 + 0.20 * cos(2 * PI * phase)).toFloat()
+    } else {
+        1f
+    }
+
+    repeat(segments) { index ->
+        val origin = Offset(left, bottom - (index + 1) * pitch)
+        val dimensions = Size(width, height)
+        if (index < lit) {
+            drawRoundRect(visuals.accent.copy(alpha = alpha), origin, dimensions, radius)
+        } else {
+            drawRoundRect(
+                visuals.muted,
+                origin,
+                dimensions,
+                radius,
+                style = Stroke(1.dp.toPx().coerceAtMost(height / 3f)),
             )
         }
     }
@@ -871,8 +1034,9 @@ internal fun DrawScope.block(
 
 private data class FieldMetrics(val cell: Float, val left: Float, val top: Float)
 
-private fun fieldMetrics(width: Float, height: Float): FieldMetrics {
-    val cell = minOf(width / COLS, height / ROWS)
+private fun fieldMetrics(width: Float, height: Float, survival: Boolean): FieldMetrics {
+    val fieldWidth = if (survival) width * 0.90f else width
+    val cell = minOf(fieldWidth / COLS, height / ROWS)
     return FieldMetrics(
         cell = cell,
         left = (width - cell * COLS) / 2f,
@@ -1059,7 +1223,7 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
         var sideways = SidewaysIntent(1f)
         fun release(rotateIfTap: Boolean) {
             if (rotateIfTap && !steered && !flung) {
-                val metrics = fieldMetrics(size.width.toFloat(), size.height.toFloat())
+                val metrics = fieldMetrics(size.width.toFloat(), size.height.toFloat(), board.snap.survival != null)
                 val mid = metrics.left + metrics.cell * COLS / 2f
                 if (tapIsClockwise(start.x, mid, board.splitRotate)) input.cw = true else input.ccw = true
             }
@@ -1074,7 +1238,7 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
         }
         while (true) {
             val event = awaitPointerEvent()
-            val metrics = fieldMetrics(size.width.toFloat(), size.height.toFloat())
+            val metrics = fieldMetrics(size.width.toFloat(), size.height.toFloat(), board.snap.survival != null)
             event.changes.forEach { change ->
                 if (pointer == null) {
                     if (!change.changedToDown()) return@forEach

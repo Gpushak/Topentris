@@ -23,7 +23,7 @@ class RotationTest {
 
     @Test
     fun orientationsAreClockwiseAroundTheBoxCenter() {
-        for (piece in Piece.entries) {
+        for (piece in Piece.playable) {
             if (piece == Piece.O) continue
             val center = if (piece == Piece.I) 1.5 else 1.0
             for (rotation in 0 until 4) {

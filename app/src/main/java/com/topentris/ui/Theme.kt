@@ -64,6 +64,7 @@ internal class Visuals(
             Piece.Z -> Color(0xFFDE5A5A)
             Piece.J -> Color(0xFF5A7FDE)
             Piece.L -> Color(0xFFE2923A)
+            Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.NEON -> when (type) {
             Piece.I -> Color(0xFF69DFF0)
@@ -73,19 +74,24 @@ internal class Visuals(
             Piece.Z -> Color(0xFFF582B1)
             Piece.J -> Color(0xFF739CFF)
             Piece.L -> Color(0xFFFFAF69)
+            Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.LCD -> when (type) {
             Piece.I, Piece.O -> Color(0xFF516034)
             Piece.T, Piece.J -> Color(0xFF303D22)
             Piece.S, Piece.Z, Piece.L -> Color(0xFF434E29)
+            Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.OLIVE_LCD -> when (type) {
             Piece.I, Piece.O -> Color(0xFF94B77F)
             Piece.T, Piece.J -> Color(0xFFB9D896)
             Piece.S, Piece.Z, Piece.L -> Color(0xFF719269)
+            Piece.GARBAGE -> GarbageBlockColor
         }
     }
 }
+
+private val GarbageBlockColor = Color(0xFF85888E)
 
 private val Simple = Visuals(
     style = VisualStyle.SIMPLE,

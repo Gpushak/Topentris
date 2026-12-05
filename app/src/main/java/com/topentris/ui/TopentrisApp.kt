@@ -25,6 +25,7 @@ import com.topentris.audio.Soundtrack
 import com.topentris.data.SettingsRepository
 import com.topentris.game.ControlConfig
 import com.topentris.game.GameConfig
+import com.topentris.game.GameMode
 import com.topentris.game.MatchSave
 import com.topentris.game.SettingsState
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
 private enum class Page { MENU, MODES, GAME, SETTINGS, RULES, RECORDS }
 
 private data class Session(
+    val mode: GameMode,
     val rules: GameConfig,
     val controls: ControlConfig,
     val scorePopups: Boolean,
@@ -40,14 +42,28 @@ private data class Session(
     val prikolMode: Boolean,
     val id: Int,
     val resume: MatchSave? = null,
+    val zenFallMs: Int? = null,
 )
 
 @Composable
 fun TopentrisApp(repository: SettingsRepository) {
     val settingsState by repository.settings.collectAsState(initial = SettingsState())
     val settings = settingsState.settings
+    val zenState by repository.zenSettings.collectAsState(initial = SettingsState())
+    val survivalState = SettingsState(
+        settings = settings.copy(
+            rules = GameConfig.author(),
+            controls = ControlConfig(vibration = settings.controls.vibration),
+        ),
+    )
+    fun modeState(mode: GameMode): SettingsState = when (mode) {
+        GameMode.FREE -> settingsState
+        GameMode.ZEN -> zenState
+        GameMode.SURVIVAL -> survivalState
+    }
     val saved by repository.savedMatch.collectAsState(initial = null)
     var page by remember { mutableStateOf(Page.MENU) }
+    var selectedMode by remember { mutableStateOf(GameMode.FREE) }
     var session by remember { mutableStateOf<Session?>(null) }
     var nextId by remember { mutableIntStateOf(1) }
     val context = LocalContext.current
@@ -101,14 +117,16 @@ fun TopentrisApp(repository: SettingsRepository) {
                         onContinue = saved?.let { save ->
                             {
                                 session = Session(
+                                    mode = save.mode,
                                     rules = save.rules,
                                     controls = save.controls,
-                                    scorePopups = settings.scorePopups,
+                                    scorePopups = modeState(save.mode).settings.scorePopups,
                                     splitRotate = settings.splitRotate,
                                     showButtons = settings.showButtons,
                                     prikolMode = save.prikolMode,
                                     id = nextId,
                                     resume = save,
+                                    zenFallMs = save.zenFallMs,
                                 )
                                 nextId += 1
                                 page = Page.GAME
@@ -117,22 +135,31 @@ fun TopentrisApp(repository: SettingsRepository) {
                         onSettings = { page = Page.SETTINGS },
                     )
                     Page.MODES -> ModeSelectionScreen(
-                        onPlay = {
+                        onPlay = { mode ->
                             scope.launch { repository.clearMatch() }
+                            val modeSettings = modeState(mode).settings
                             session = Session(
-                                rules = settings.rules,
-                                controls = settings.controls,
-                                scorePopups = settings.scorePopups,
+                                mode = mode,
+                                rules = modeSettings.rules,
+                                controls = modeSettings.controls,
+                                scorePopups = modeSettings.scorePopups,
                                 splitRotate = settings.splitRotate,
                                 showButtons = settings.showButtons,
                                 prikolMode = settings.prikolMode,
                                 id = nextId,
+                                zenFallMs = zenState.zenFallMs.takeIf { mode == GameMode.ZEN },
                             )
                             nextId += 1
                             page = Page.GAME
                         },
-                        onRules = { page = Page.RULES },
-                        onRecords = { page = Page.RECORDS },
+                        onRules = { mode ->
+                            selectedMode = mode
+                            page = Page.RULES
+                        },
+                        onRecords = { mode ->
+                            selectedMode = mode
+                            page = Page.RECORDS
+                        },
                         onBack = onMenuBack,
                     )
                     Page.GAME -> {
@@ -145,6 +172,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                             )
                         } else {
                             GameScreen(
+                                mode = current.mode,
                                 rules = current.rules,
                                 controls = current.controls,
                                 sessionId = current.id,
@@ -157,6 +185,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                                 prikolMode = current.prikolMode,
                                 prikolVolume = settings.prikolSfxVolume / 100f,
                                 resume = current.resume,
+                                zenFallMs = current.zenFallMs,
                                 onExit = { page = Page.MENU },
                                 onRestart = {
                                     scope.launch { repository.clearMatch() }
@@ -171,16 +200,22 @@ fun TopentrisApp(repository: SettingsRepository) {
                         edit = { transform -> scope.launch { repository.update(transform) } },
                         onBack = onMenuBack,
                     )
-                    Page.RULES -> RulesSettingsScreen(
-                        state = settingsState,
-                        edit = { transform -> scope.launch { repository.update(transform) } },
-                        onSelectBuiltIn = { preset -> scope.launch { repository.selectBuiltIn(preset) } },
-                        onSelectSaved = { name -> scope.launch { repository.selectSavedPreset(name) } },
-                        onSave = { name -> scope.launch { repository.savePreset(name) } },
-                        onDelete = { name -> scope.launch { repository.deletePreset(name) } },
-                        onBack = onMenuBack,
-                    )
+                    Page.RULES -> {
+                        val mode = selectedMode
+                        RulesSettingsScreen(
+                            mode = mode,
+                            state = modeState(mode),
+                            onZenFallMsChange = { ms -> scope.launch { repository.setZenFallMs(ms) } },
+                            edit = { transform -> scope.launch { repository.updateRules(mode, transform) } },
+                            onSelectBuiltIn = { preset -> scope.launch { repository.selectBuiltIn(mode, preset) } },
+                            onSelectSaved = { name -> scope.launch { repository.selectSavedPreset(mode, name) } },
+                            onSave = { name -> scope.launch { repository.savePreset(mode, name) } },
+                            onDelete = { name -> scope.launch { repository.deletePreset(name) } },
+                            onBack = onMenuBack,
+                        )
+                    }
                     Page.RECORDS -> RecordsScreen(
+                        mode = selectedMode,
                         repository = repository,
                         onBack = onMenuBack,
                     )

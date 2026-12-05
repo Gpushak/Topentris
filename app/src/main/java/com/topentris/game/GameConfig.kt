@@ -8,6 +8,17 @@ enum class Preset {
     }
 }
 
+enum class GameMode { FREE, ZEN, SURVIVAL }
+
+internal object ZenTempo {
+    const val MIN_MS = 250
+    const val MAX_MS = 1_000
+    const val STEP_MS = 50
+    const val DEFAULT_MS = MAX_MS
+
+    fun isValid(ms: Int): Boolean = ms in MIN_MS..MAX_MS && ms % STEP_MS == 0
+}
+
 enum class RotationSystem { SRS, CLASSIC }
 
 enum class Generator { BAG, REROLL, UNIFORM }
@@ -64,7 +75,7 @@ data class GameConfig(
             hardDrop = true,
             lockDelayMs = 500,
             maxLockResets = 15,
-            queueSize = 1,
+            queueSize = 5,
             scoreTable = ScoreTable.GUIDELINE,
         )
 
@@ -135,11 +146,11 @@ data class Settings(
     val visualStyle: VisualStyle = VisualStyle.SIMPLE,
 ) {
     val configuration: GameplaySettings
-        get() = GameplaySettings(rules, controls, scorePopups)
+        get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)
 
     fun applyConfiguration(configuration: GameplaySettings): Settings = copy(
         rules = configuration.rules,
-        controls = configuration.controls,
+        controls = configuration.controls.copy(vibration = controls.vibration),
         scorePopups = configuration.scorePopups,
     )
 }
@@ -156,6 +167,7 @@ data class SettingsState(
     val settings: Settings = Settings(),
     val savedPresets: List<SavedPreset> = emptyList(),
     val preferredPresetName: String? = null,
+    val zenFallMs: Int = ZenTempo.DEFAULT_MS,
 ) {
     private val configuration = settings.configuration
     private val matchingBuiltIn = settings.rules.preset.takeIf { preset ->

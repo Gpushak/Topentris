@@ -3,7 +3,13 @@ package com.topentris.game
 const val COLS = 10
 const val ROWS = 20
 
-enum class Piece { I, O, T, S, Z, J, L }
+enum class Piece {
+    I, O, T, S, Z, J, L, GARBAGE;
+
+    companion object {
+        internal val playable = entries.filter { it != GARBAGE }
+    }
+}
 
 enum class PlayState { PLAYING, PAUSED, GAME_OVER }
 
@@ -41,6 +47,8 @@ data class GameSnapshot(
     val popupPoints: Int = 0,
     val popupRow: Int = 0,
     val clearedRowContents: List<ClearedRow> = emptyList(),
+    val survival: SurvivalProgress? = null,
+    val survivalRise: SurvivalRise? = null,
 ) {
     val clearedRows: List<Int> get() = clearedRowContents.map { it.y }
     val clearedLines: Int get() = clearedRowContents.size

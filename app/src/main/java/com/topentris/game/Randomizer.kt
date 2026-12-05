@@ -18,7 +18,7 @@ class BagRandomizer(
     fun pending(): List<Piece> = bag.toList()
 
     private fun refill() {
-        val items = Piece.entries.toMutableList()
+        val items = Piece.playable.toMutableList()
         for (i in items.lastIndex downTo 1) {
             val j = nextInt(i + 1)
             val swapped = items[i]
@@ -39,7 +39,7 @@ class RerollRandomizer(
     fun previousPiece(): Piece? = previous
 
     override fun next(): Piece {
-        val pieces = Piece.entries
+        val pieces = Piece.playable
         var pick = pieces[nextInt(pieces.size)]
         if (pick == previous) pick = pieces[nextInt(pieces.size)]
         previous = pick
@@ -48,5 +48,5 @@ class RerollRandomizer(
 }
 
 class UniformRandomizer(private val nextInt: (Int) -> Int) : Randomizer {
-    override fun next(): Piece = Piece.entries[nextInt(Piece.entries.size)]
+    override fun next(): Piece = Piece.playable[nextInt(Piece.playable.size)]
 }

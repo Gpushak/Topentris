@@ -77,6 +77,23 @@ class ScoringTest {
     }
 
     @Test
+    fun zenKeepsTheSameFallIntervalAfterTheLevelIncreases() {
+        val engine = GameEngine(GameConfig.author(), zenFallMs = 1000)
+        repeat(10) { clearSingle(engine) }
+        val afterLevelUp = engine.snapshot()
+        assertEquals(10, afterLevelUp.lines)
+        assertEquals(2, afterLevelUp.level)
+
+        engine.debugPiece(Piece.O, rotation = 0, x = 4, y = 0)
+        assertEquals(0, engine.frame(999.0).active.minOf { it.y })
+        assertEquals(1, engine.frame(1.0).active.minOf { it.y })
+
+        clearSingle(engine)
+        assertEquals(11, engine.snapshot().lines)
+        assertEquals(afterLevelUp.score + 1200, engine.snapshot().score)
+    }
+
+    @Test
     fun softDropDoesNotDumpGravityTimeAsAJump() {
         val engine = GameEngine(GameConfig.guideline())
         engine.debugPiece(Piece.O, rotation = 0, x = 4, y = 0)

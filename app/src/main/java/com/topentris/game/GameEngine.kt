@@ -10,6 +10,8 @@ class GameEngine(
     val config: GameConfig,
     private val nextInt: (Int) -> Int = { bound -> kotlin.random.Random.nextInt(bound) },
     restored: MatchSave? = null,
+    private val zenFallMs: Int? = restored?.zenFallMs,
+    survival: Boolean = restored?.mode == GameMode.SURVIVAL,
 ) {
     private val buffer = 8
     private val grid = Array(ROWS + buffer) { arrayOfNulls<Piece>(COLS) }
@@ -32,6 +34,8 @@ class GameEngine(
     private var locking = false
     private var lockMs = 0.0
     private var lockResets = 0
+    private var survivalProgress = if (survival) restored?.survival ?: SurvivalProgress() else null
+    private var survivalRise: SurvivalRise? = null
     private var dropMs = 0.0
     private var softMs = 0.0
     private var landedThisFrame = false
@@ -55,7 +59,11 @@ class GameEngine(
         val rows = ArrayList<String>(ROWS + buffer)
         for (y in -buffer until ROWS) {
             rows += (0 until COLS).joinToString("") { x ->
-                grid[y + buffer][x]?.name ?: "."
+                when (val tile = grid[y + buffer][x]) {
+                    null -> "."
+                    Piece.GARBAGE -> "#"
+                    else -> tile.name
+                }
             }
         }
         val piece = active
@@ -80,17 +88,24 @@ class GameEngine(
             bag = (randomizer as? BagRandomizer)?.pending().orEmpty(),
             rerollPrevious = (randomizer as? RerollRandomizer)?.previousPiece(),
             grid = rows,
+            zenFallMs = zenFallMs,
+            survival = survivalProgress,
         )
     }
 
     private fun restore(saved: MatchSave) {
         saved.grid.forEachIndexed { row, cells ->
             cells.forEachIndexed { x, char ->
-                grid[row][x] = if (char == '.') null else Piece.entries.first { it.name == char.toString() }
+                grid[row][x] = when (char) {
+                    '.' -> null
+                    '#' -> Piece.GARBAGE
+                    else -> Piece.playable.first { it.name == char.toString() }
+                }
             }
         }
         queue.clear()
-        queue.addAll(saved.queue)
+        queue.addAll(saved.queue.take(config.queueSize))
+        while (queue.size < config.queueSize) queue.addLast(randomizer.next())
         val piece = saved.active
         active = piece?.let { Active(it.type, it.rotation, it.x, it.y) }
         holdPiece = saved.hold
@@ -116,6 +131,8 @@ class GameEngine(
         landedThisFrame = false
         if (state != PlayState.PLAYING) return snapshot()
 
+        survivalProgress = survivalProgress?.let { it.copy(elapsedMs = it.elapsedMs + dtMillis) }
+
         if (input.hold) tryHold()
         if (state != PlayState.PLAYING) return snapshot()
 
@@ -136,15 +153,55 @@ class GameEngine(
 
         if (input.hardDrop && config.hardDrop) {
             hardDrop()
-            return snapshot()
+        } else {
+            val followedFinger = nudgeWithFinger(input.softSteps)
+            if (state == PlayState.PLAYING && !followedFinger) {
+                applyDrop(dtMillis, input.softDrop, softDropMs)
+            }
+            applyLock(dtMillis)
+        }
+        raiseDueSurvivalWaves()
+        return snapshot()
+    }
+
+    private fun raiseDueSurvivalWaves() {
+        var progress = survivalProgress ?: return
+        while (state == PlayState.PLAYING && progress.elapsedMs >= progress.waveAtMs) {
+            if (progress.pendingRows > 0 && addGarbageRows(progress.pendingRows)) {
+                survivalRise = SurvivalRise(progress.waveAtMs, progress.pendingRows)
+            }
+            if (state != PlayState.PLAYING) break
+            progress = progress.planNextWave(nextInt)
+        }
+        survivalProgress = progress
+    }
+
+    private fun addGarbageRows(rows: Int): Boolean {
+        if (rows > ROWS || (0 until buffer + rows).any { row -> grid[row].any { it != null } }) {
+            state = PlayState.GAME_OVER
+            return false
         }
 
-        val followedFinger = nudgeWithFinger(input.softSteps)
-        if (state == PlayState.PLAYING && !followedFinger) {
-            applyDrop(dtMillis, input.softDrop, softDropMs)
+        val gap = nextInt(COLS)
+        val recycled = grid.take(rows)
+        for (row in 0 until grid.size - rows) grid[row] = grid[row + rows]
+        for ((index, row) in recycled.withIndex()) {
+            row.fill(Piece.GARBAGE)
+            row[gap] = null
+            grid[grid.size - rows + index] = row
         }
-        applyLock(dtMillis)
-        return snapshot()
+
+        val piece = active ?: return true
+        if (fits(piece)) return true
+        for (lift in 1..rows) {
+            val raised = piece.copy(y = piece.y - lift)
+            if (fits(raised)) {
+                active = raised
+                return true
+            }
+        }
+        state = PlayState.GAME_OVER
+        return false
     }
 
     /** One cell per call, so a finger soft drop catches up smoothly instead of jumping. */
@@ -195,6 +252,8 @@ class GameEngine(
             popupPoints = popupPoints,
             popupRow = popupRow,
             clearedRowContents = clearedRowContents,
+            survival = survivalProgress,
+            survivalRise = survivalRise,
         )
     }
 
@@ -429,6 +488,7 @@ class GameEngine(
             0
         }
         if (cleared > 0) {
+            survivalProgress = survivalProgress?.reward(cleared, spin)
             combo += 1
             if (config.scoreTable == ScoreTable.GUIDELINE && combo > 0) {
                 gained += 50 * combo * scoringLevel
@@ -536,6 +596,8 @@ class GameEngine(
     }
 
     private fun gravityIntervalMs(): Double {
+        if (survivalProgress != null) return SURVIVAL_FALL_MS.toDouble()
+        if (zenFallMs != null) return zenFallMs.toDouble()
         return if (config.gravity == Gravity.NES) {
             nesFrames(level) * (1000.0 / 60.0)
         } else {

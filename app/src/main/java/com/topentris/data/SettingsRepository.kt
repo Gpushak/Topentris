@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.topentris.game.ControlConfig
 import com.topentris.game.GameConfig
+import com.topentris.game.GameMode
 import com.topentris.game.GameplaySettings
 import com.topentris.game.Generator
 import com.topentris.game.MatchSave
@@ -20,6 +21,7 @@ import com.topentris.game.ScoreTable
 import com.topentris.game.Settings
 import com.topentris.game.SettingsState
 import com.topentris.game.VisualStyle
+import com.topentris.game.ZenTempo
 import com.topentris.game.decodeControls
 import com.topentris.game.decodeRules
 import com.topentris.game.encodeControls
@@ -34,16 +36,37 @@ private val Context.store by preferencesDataStore(name = "topentris")
 data class Records(
     val byPreset: Map<Preset, List<Int>> = emptyMap(),
     val prikol: List<Int> = emptyList(),
+    val zen: List<ZenRecord> = emptyList(),
+    val survival: List<SurvivalRecord> = emptyList(),
+    val legacySurvival: List<Int> = emptyList(),
 )
 
+data class ZenRecord(val score: Int, val fallMs: Int)
+
+data class SurvivalRecord(val elapsedMs: Long, val score: Int)
+
+private val survivalRanking = compareByDescending<SurvivalRecord> { it.elapsedMs }
+    .thenByDescending { it.score }
+
 class SettingsRepository(private val context: Context) {
-    val settings: Flow<SettingsState> = context.store.data.map { prefs ->
-        SettingsState(prefs.toSettings(), prefs.savedPresets(), prefs[Keys.preferredPreset])
+    val settings = settingsFor(GameMode.FREE)
+    val zenSettings = settingsFor(GameMode.ZEN)
+
+    private fun settingsFor(mode: GameMode): Flow<SettingsState> = context.store.data.map { prefs ->
+        SettingsState(
+            settings = prefs.toSettings(mode),
+            savedPresets = prefs.savedPresets(),
+            preferredPresetName = prefs[preferredPresetKey(mode)],
+            zenFallMs = prefs[Keys.zenFallMs]?.takeIf(ZenTempo::isValid) ?: ZenTempo.DEFAULT_MS,
+        )
     }
     val records: Flow<Records> = context.store.data.map { prefs ->
         Records(
             byPreset = Preset.entries.associateWith { prefs.scores(scoresKey(it)) },
             prikol = prefs.scores(Keys.prikolScores),
+            zen = prefs.zenScores(),
+            survival = prefs.survivalScores(),
+            legacySurvival = prefs.scores(Keys.survivalScores),
         )
     }
 
@@ -63,37 +86,50 @@ class SettingsRepository(private val context: Context) {
         context.store.edit { prefs -> prefs.write(transform(prefs.toSettings())) }
     }
 
-    suspend fun selectBuiltIn(preset: Preset) {
+    suspend fun updateRules(mode: GameMode, transform: (Settings) -> Settings) {
+        context.store.edit { prefs -> prefs.writeModeSettings(mode, transform(prefs.toSettings(mode))) }
+    }
+
+    suspend fun setZenFallMs(value: Int) {
+        require(ZenTempo.isValid(value))
+        context.store.edit { prefs -> prefs[Keys.zenFallMs] = value }
+    }
+
+    suspend fun selectBuiltIn(mode: GameMode, preset: Preset) {
         require(preset in Preset.builtIns)
         context.store.edit { prefs ->
-            prefs.write(prefs.toSettings().applyConfiguration(GameplaySettings(GameConfig.of(preset))))
-            prefs.remove(Keys.preferredPreset)
+            val selected = prefs.toSettings(mode).applyConfiguration(GameplaySettings(GameConfig.of(preset)))
+            prefs.writeModeSettings(mode, selected)
+            prefs.remove(preferredPresetKey(mode))
         }
     }
 
-    suspend fun savePreset(name: String) {
+    suspend fun savePreset(mode: GameMode, name: String) {
         val title = name.trim()
         if (title.isEmpty()) return
         context.store.edit { prefs ->
             val presets = prefs.savedPresets()
             if (presets.any { it.name.equals(title, ignoreCase = true) }) return@edit
-            prefs.writePresets(presets + SavedPreset(title, prefs.toSettings().configuration))
-            prefs[Keys.preferredPreset] = title
+            prefs.writePresets(presets + SavedPreset(title, prefs.toSettings(mode).configuration))
+            prefs[preferredPresetKey(mode)] = title
         }
     }
 
-    suspend fun selectSavedPreset(name: String) {
+    suspend fun selectSavedPreset(mode: GameMode, name: String) {
         context.store.edit { prefs ->
             val preset = prefs.savedPresets().firstOrNull { it.name == name } ?: return@edit
-            prefs.write(prefs.toSettings().applyConfiguration(preset.configuration))
-            prefs[Keys.preferredPreset] = name
+            prefs.writeModeSettings(mode, prefs.toSettings(mode).applyConfiguration(preset.configuration))
+            prefs[preferredPresetKey(mode)] = name
         }
     }
 
     suspend fun deletePreset(name: String) {
         context.store.edit { prefs ->
             prefs.writePresets(prefs.savedPresets().filterNot { it.name == name })
-            if (prefs[Keys.preferredPreset] == name) prefs.remove(Keys.preferredPreset)
+            for (mode in listOf(GameMode.FREE, GameMode.ZEN)) {
+                val key = preferredPresetKey(mode)
+                if (prefs[key] == name) prefs.remove(key)
+            }
         }
     }
 
@@ -106,7 +142,7 @@ class SettingsRepository(private val context: Context) {
                 prefs.write(
                     prefs.toSettings().copy(
                         rules = GameConfig.author(),
-                        controls = ControlConfig(),
+                        controls = ControlConfig(vibration = prefs[Keys.vibration] ?: true),
                     ),
                 )
             }
@@ -115,7 +151,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** @return 1-based place in the top five, or null when the score stays off the table. */
-    suspend fun submitScore(preset: Preset, score: Int, prikolMode: Boolean = false): Int? {
+    suspend fun submitScore(preset: Preset, score: Int, prikolMode: Boolean): Int? {
         if (score <= 0) return null
         val key = if (prikolMode) Keys.prikolScores else scoresKey(preset)
         var place: Int? = null
@@ -128,7 +164,90 @@ class SettingsRepository(private val context: Context) {
         return place
     }
 
-    private fun Preferences.toSettings(): Settings {
+    suspend fun submitSurvivalScore(elapsedMs: Long, score: Int): Int? {
+        if (elapsedMs <= 0) return null
+        var place: Int? = null
+        context.store.edit { prefs ->
+            val before = prefs.survivalScores()
+            val ranked = (before + SurvivalRecord(elapsedMs, score)).withIndex()
+                .sortedWith { a, b -> survivalRanking.compare(a.value, b.value) }
+                .take(5)
+            place = ranked.indexOfFirst { it.index == before.size }.takeIf { it >= 0 }?.plus(1)
+            prefs[Keys.survivalTimes] = ranked.joinToString(",") { "${it.value.elapsedMs}:${it.value.score}" }
+        }
+        return place
+    }
+
+    private fun Preferences.survivalScores(): List<SurvivalRecord> =
+        this[Keys.survivalTimes].orEmpty().split(',').mapNotNull { entry ->
+            val time = entry.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+            val score = entry.substringAfter(':', "").toIntOrNull() ?: return@mapNotNull null
+            SurvivalRecord(time, score).takeIf { time > 0 && score >= 0 }
+        }.sortedWith(survivalRanking).take(5)
+
+    suspend fun submitZenScore(score: Int, fallMs: Int): Int? {
+        if (score <= 0) return null
+        require(ZenTempo.isValid(fallMs))
+        val record = ZenRecord(score, fallMs)
+        var place: Int? = null
+        context.store.edit { prefs ->
+            val before = prefs.zenScores()
+            val ranked = (before + record).withIndex()
+                .sortedByDescending { it.value.score }
+                .take(5)
+            place = ranked.indexOfFirst { it.index == before.size }.takeIf { it >= 0 }?.plus(1)
+            prefs[Keys.zenScores] = ranked.joinToString(",") { "${it.value.score}:${it.value.fallMs}" }
+        }
+        return place
+    }
+
+    private fun Preferences.zenScores(): List<ZenRecord> =
+        this[Keys.zenScores].orEmpty().split(',').mapNotNull { entry ->
+            val score = entry.substringBefore(':').toIntOrNull()
+            val fallMs = entry.substringAfter(':', "").toIntOrNull()
+            if (score != null && score > 0 && fallMs != null && ZenTempo.isValid(fallMs)) {
+                ZenRecord(score, fallMs)
+            } else {
+                null
+            }
+        }.sortedByDescending { it.score }.take(5)
+
+    private fun preferredPresetKey(mode: GameMode) =
+        modePresetKeys(mode)?.preferredPreset ?: Keys.preferredPreset
+
+    private fun modePresetKeys(mode: GameMode) = when (mode) {
+        GameMode.FREE, GameMode.SURVIVAL -> null
+        GameMode.ZEN -> Keys.zenPreset
+    }
+
+    private fun Preferences.toSettings(mode: GameMode = GameMode.FREE): Settings {
+        val settings = freeSettings()
+        val keys = modePresetKeys(mode) ?: return settings
+
+        val rules = this[keys.rules]?.let { runCatching { decodeRules(it).detectPreset() }.getOrNull() }
+        val controls = this[keys.controls]?.let { runCatching { decodeControls(it) }.getOrNull() }
+        return settings.applyConfiguration(
+            GameplaySettings(
+                rules = rules ?: GameConfig.author(),
+                controls = controls ?: ControlConfig(),
+                scorePopups = this[keys.scorePopups] ?: true,
+            ),
+        )
+    }
+
+    private fun MutablePreferences.writeModeSettings(mode: GameMode, settings: Settings) {
+        val keys = modePresetKeys(mode)
+        if (keys == null) {
+            write(settings)
+        } else {
+            val configuration = settings.configuration
+            this[keys.rules] = encodeRules(configuration.rules.detectPreset())
+            this[keys.controls] = encodeControls(configuration.controls)
+            this[keys.scorePopups] = configuration.scorePopups
+        }
+    }
+
+    private fun Preferences.freeSettings(): Settings {
         val preset = enumOr(this[Keys.preset], Preset.AUTHOR)
         val rules = if (preset == Preset.CUSTOM) {
             GameConfig(
@@ -207,7 +326,7 @@ class SettingsRepository(private val context: Context) {
                     name = entry.getString("name"),
                     configuration = GameplaySettings(
                         rules = decodeRules(entry.getString("rules")).detectPreset(),
-                        controls = decodeControls(entry.getString("controls")),
+                        controls = decodeControls(entry.getString("controls")).copy(vibration = true),
                         scorePopups = entry.getBoolean("scorePopups"),
                     ),
                 )
@@ -244,6 +363,13 @@ class SettingsRepository(private val context: Context) {
         return raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: fallback
     }
 
+    private class ModePresetKeys(prefix: String) {
+        val rules = stringPreferencesKey(prefix + "_rules")
+        val controls = stringPreferencesKey(prefix + "_controls")
+        val scorePopups = booleanPreferencesKey(prefix + "_score_popups")
+        val preferredPreset = stringPreferencesKey(prefix + "_preferred_preset")
+    }
+
     private object Keys {
         val preset = stringPreferencesKey("preset")
         val rotation = stringPreferencesKey("rotation")
@@ -271,6 +397,11 @@ class SettingsRepository(private val context: Context) {
         val prikolScores = stringPreferencesKey("scores_prikol")
         val savedPresets = stringPreferencesKey("saved_presets")
         val preferredPreset = stringPreferencesKey("preferred_preset")
+        val zenPreset = ModePresetKeys("zen")
+        val zenFallMs = intPreferencesKey("zen_fall_ms")
+        val zenScores = stringPreferencesKey("scores_zen")
+        val survivalTimes = stringPreferencesKey("survival_times")
+        val survivalScores = stringPreferencesKey("scores_survival")
         val savedMatch = stringPreferencesKey("saved_match")
         val authorDefault = booleanPreferencesKey("author_default")
     }

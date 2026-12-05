@@ -26,6 +26,19 @@ class MatchSaveTest {
     }
 
     @Test
+    fun zenTempoAndItsElapsedFallTimeSurviveAResume() {
+        val engine = GameEngine(GameConfig.author(), zenFallMs = 650)
+        engine.debugPiece(Piece.O, rotation = 0, x = 4, y = 0)
+        engine.frame(600.0)
+
+        val saved = MatchSave.decode(engine.capture().encode())!!
+        val restored = GameEngine(saved.rules, restored = saved)
+        assertEquals(650, saved.zenFallMs)
+        assertEquals(0, restored.frame(49.0).active.minOf { it.y })
+        assertEquals(1, restored.frame(1.0).active.minOf { it.y })
+    }
+
+    @Test
     fun savedPrikolModeSurvivesAndOldSavesOpenInNormalMode() {
         val save = GameEngine(GameConfig.author(), nextInt = { 0 }).capture().copy(prikolMode = true)
         assertTrue(MatchSave.decode(save.encode())!!.prikolMode)

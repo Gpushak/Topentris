@@ -7,12 +7,14 @@ import android.media.SoundPool
 import kotlin.math.pow
 import kotlin.random.Random
 
-/** Short cues for a lock, a line clear, and a tetris. */
+/** Short cues for piece locks and survival waves. */
 class Effects(context: Context) {
-    private enum class Cue(val asset: String, val pitchRange: Double, val gain: Float) {
+    private enum class Cue(val asset: String, val pitchRange: Double = 0.0, val gain: Float = 1f) {
         LAND("land", 1.0, 0.5f),
         LINE("line", 0.8, 0.4f),
         TETRIS("tetris", 0.5, 0.4f),
+        SURVIVAL_WARNING("survival-warning"),
+        SURVIVAL_RISE("survival-rise"),
     }
 
     private val pool = SoundPool.Builder()
@@ -49,14 +51,26 @@ class Effects(context: Context) {
             clearedLines >= 1 -> Cue.LINE
             else -> Cue.LAND
         }
+        play(cue)
+    }
+
+    fun playSurvivalWarning() = play(Cue.SURVIVAL_WARNING)
+
+    fun playSurvivalRise() = play(Cue.SURVIVAL_RISE)
+
+    private fun play(cue: Cue) {
         val id = ids[cue] ?: return
         if (released || level <= 0f || id == 0 || id !in ready) return
 
+        val volume = level * cue.gain
+        if (cue.pitchRange == 0.0) {
+            pool.play(id, volume, volume, 2, 0, 1f)
+            return
+        }
         val previous = lastPitchSteps[cue]
         val step = if (previous == null) Random.nextInt(5) else (previous + Random.nextInt(1, 5)) % 5
         val semitones = (step - 2) * cue.pitchRange / 2
         val rate = 2.0.pow(semitones / 12).toFloat()
-        val volume = level * cue.gain
         if (pool.play(id, volume, volume, 1, 0, rate) != 0) lastPitchSteps[cue] = step
     }
 

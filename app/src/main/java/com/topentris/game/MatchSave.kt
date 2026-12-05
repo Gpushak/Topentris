@@ -25,7 +25,16 @@ data class MatchSave(
     val rerollPrevious: Piece?,
     val grid: List<String>,
     val prikolMode: Boolean = false,
+    val zenFallMs: Int? = null,
+    val survival: SurvivalProgress? = null,
 ) {
+    val mode: GameMode
+        get() = when {
+            survival != null -> GameMode.SURVIVAL
+            zenFallMs != null -> GameMode.ZEN
+            else -> GameMode.FREE
+        }
+
     fun encode(): String = buildString {
         appendLine("1")
         appendLine(encodeRules(rules))
@@ -35,7 +44,13 @@ data class MatchSave(
                 score, lines, level, combo,
                 bit(paused), bit(lastRotation), bit(locking),
                 lockMs, lockResets, dropMs, softMs, bit(prikolMode),
-            ).joinToString(","),
+            ).joinToString(",") + when (mode) {
+                GameMode.FREE -> ""
+                GameMode.ZEN -> ",$zenFallMs"
+                GameMode.SURVIVAL -> requireNotNull(survival).let {
+                    ",,${it.elapsedMs},${it.waveAtMs},${it.waveRows},${it.cancelledRows},${bit(it.ranked)}"
+                }
+            },
         )
         appendLine(hold?.name ?: "-")
         appendLine(if (holdUsed) "1" else "0")
@@ -57,6 +72,23 @@ data class MatchSave(
             val rules = decodeRules(lines[index++])
             val controls = decodeControls(lines[index++])
             val stats = lines[index++].split(',')
+            val legacySurvival = stats.size == 14
+            val survival = when {
+                legacySurvival -> SurvivalProgress(ranked = false)
+                stats.size >= 18 -> SurvivalProgress(
+                    elapsedMs = stats[13].toDouble(),
+                    waveAtMs = stats[14].toDouble(),
+                    waveRows = stats[15].toInt(),
+                    cancelledRows = stats[16].toInt(),
+                    ranked = stats[17] == "1",
+                ).also {
+                    require(it.elapsedMs.isFinite() && it.elapsedMs >= 0 && it.elapsedMs < it.waveAtMs)
+                    require(it.waveAtMs.isFinite() && it.waveRows in 1..survivalMaxRows(it.waveAtMs))
+                    require(it.cancelledRows in 0..it.waveRows)
+                }
+                else -> null
+            }
+            val matchRules = if (legacySurvival) GameConfig.author() else rules
             val hold = pieceOrNull(lines[index++])
             val holdUsed = lines[index++] == "1"
             val active = activeOrNull(lines[index++])
@@ -68,18 +100,18 @@ data class MatchSave(
             require(grid.size == ROWS + 8)
             require(grid.all { it.length == COLS })
             return MatchSave(
-                rules = rules,
-                controls = controls,
+                rules = matchRules,
+                controls = if (legacySurvival) ControlConfig(vibration = controls.vibration) else controls,
                 score = stats[0].toInt(),
                 lines = stats[1].toInt(),
-                level = stats[2].toInt(),
+                level = if (legacySurvival) matchRules.startLevel + stats[1].toInt() / 10 else stats[2].toInt(),
                 combo = stats[3].toInt(),
                 paused = stats[4] == "1",
                 lastRotation = stats[5] == "1",
                 locking = stats[6] == "1",
                 lockMs = stats[7].toDouble(),
                 lockResets = stats[8].toInt(),
-                dropMs = stats[9].toDouble(),
+                dropMs = if (legacySurvival) 0.0 else stats[9].toDouble(),
                 softMs = stats[10].toDouble(),
                 hold = hold,
                 holdUsed = holdUsed,
@@ -89,6 +121,9 @@ data class MatchSave(
                 rerollPrevious = reroll,
                 grid = grid,
                 prikolMode = stats.getOrNull(11) == "1",
+                zenFallMs = stats.getOrNull(12)?.takeIf { it.isNotEmpty() }?.toInt()
+                    ?.also { require(ZenTempo.isValid(it)) },
+                survival = survival,
             )
         }
     }
@@ -98,16 +133,16 @@ private fun bit(value: Boolean) = if (value) "1" else "0"
 
 private fun pieceOrNull(raw: String): Piece? {
     if (raw == "-") return null
-    return Piece.entries.first { it.name == raw }
+    return Piece.playable.first { it.name == raw }
 }
 
-private fun pieces(raw: String): List<Piece> = raw.map { char -> Piece.entries.first { it.name == char.toString() } }
+private fun pieces(raw: String): List<Piece> = raw.map { char -> Piece.playable.first { it.name == char.toString() } }
 
 private fun activeOrNull(raw: String): ActiveState? {
     if (raw == "-") return null
     val parts = raw.split(',')
     return ActiveState(
-        type = Piece.entries.first { it.name == parts[0] },
+        type = Piece.playable.first { it.name == parts[0] },
         rotation = parts[1].toInt(),
         x = parts[2].toInt(),
         y = parts[3].toInt(),
