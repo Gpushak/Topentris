@@ -132,6 +132,8 @@ data class ControlConfig(
 
 enum class VisualStyle { SIMPLE, NEON, LCD, OLIVE_LCD }
 
+enum class MusicSet(val title: String) { CLASSIC("Классический"), ULTRAKILL("Ultrakill") }
+
 data class Settings(
     val rules: GameConfig = GameConfig.author(),
     val controls: ControlConfig = ControlConfig(),
@@ -144,6 +146,7 @@ data class Settings(
     val prikolMode: Boolean = false,
     val prikolSfxVolume: Int = 120,
     val visualStyle: VisualStyle = VisualStyle.SIMPLE,
+    val musicSet: MusicSet = MusicSet.CLASSIC,
 ) {
     val configuration: GameplaySettings
         get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)

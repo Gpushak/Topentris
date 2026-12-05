@@ -5,18 +5,18 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import com.topentris.game.MusicSet
 
 /** Loops the current soundtrack. Quiet while a match is paused or the app is in the background. */
 class Soundtrack(private val context: Context) {
     private val player = MediaPlayer()
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val normalTracks = tracksIn("music", ".ogg", ".flac")
-    private val metalTracks = tracksIn("prikol/MetalOst", ".mp3")
-    private var tracks = normalTracks
-    private var index = 0
-    private var normalIndex = 0
-    private var normalPosition = 0
-    private var seekOnPrepare = 0
+    private val classic = TrackQueue(tracksIn("music", ".ogg", ".flac"))
+    private val ultrakill = TrackQueue(tracksIn("ultrakill", ".mp3"))
+    private val metal = TrackQueue(tracksIn("prikol/MetalOst", ".mp3"))
+    private var selected = classic
+    private var prikolMode = false
+    private var queue = classic
     private var enabled = false
     private var level = 0.8f
     private var foreground = false
@@ -39,19 +39,21 @@ class Soundtrack(private val context: Context) {
             ready = true
             failures = 0
             prepared.setVolume(level, level)
-            if (seekOnPrepare > 0) prepared.seekTo(seekOnPrepare)
-            seekOnPrepare = 0
+            if (queue.positionMs > 0) prepared.seekTo(queue.positionMs)
+            queue.positionMs = 0
             if (wantPlay) prepared.start()
         }
         player.setOnCompletionListener {
             ready = false
-            if (!released && wantPlay) open(index + 1)
+            queue.advance()
+            if (!released && wantPlay) open()
         }
         player.setOnErrorListener { _, _, _ ->
             preparing = false
             ready = false
+            queue.advance()
             failures += 1
-            if (!released && wantPlay && failures <= tracks.size) open(index + 1)
+            if (!released && wantPlay && failures < queue.size) open()
             true
         }
     }
@@ -61,9 +63,13 @@ class Soundtrack(private val context: Context) {
         runCatching { if (ready) player.setVolume(level, level) }
     }
 
-    fun setEnabled(value: Boolean) {
+    fun setMusic(value: Boolean, set: MusicSet) {
         enabled = value
-        sync()
+        selected = when (set) {
+            MusicSet.CLASSIC -> classic
+            MusicSet.ULTRAKILL -> ultrakill
+        }
+        updateQueue()
     }
 
     fun setForeground(value: Boolean) {
@@ -74,19 +80,20 @@ class Soundtrack(private val context: Context) {
     fun setMatch(prikolMode: Boolean, paused: Boolean) {
         if (released) return
         matchPaused = paused
-        val next = if (prikolMode && metalTracks.isNotEmpty()) metalTracks else normalTracks
-        if (next !== tracks) {
-            if (tracks === normalTracks) {
-                normalIndex = index
-                normalPosition = if (ready) runCatching { player.currentPosition }.getOrDefault(0) else seekOnPrepare
-            }
+        this.prikolMode = prikolMode
+        updateQueue()
+    }
+
+    private fun updateQueue() {
+        if (released) return
+        val next = if (prikolMode && metal.size > 0) metal else selected
+        if (next !== queue) {
+            if (ready) queue.positionMs = runCatching { player.currentPosition }.getOrDefault(0)
             player.reset()
             ready = false
             preparing = false
             failures = 0
-            tracks = next
-            index = if (next === normalTracks) normalIndex else 0
-            seekOnPrepare = if (next === normalTracks) normalPosition else 0
+            queue = next
         }
         sync()
     }
@@ -100,7 +107,7 @@ class Soundtrack(private val context: Context) {
 
     private fun sync() {
         if (released) return
-        wantPlay = enabled && foreground && !matchPaused && tracks.isNotEmpty()
+        wantPlay = enabled && foreground && !matchPaused && queue.size > 0
         if (!wantPlay) {
             pausePlayer()
             abandonFocus()
@@ -110,25 +117,25 @@ class Soundtrack(private val context: Context) {
         when {
             preparing -> Unit
             ready -> startPlayer()
-            else -> open(index)
+            else -> open()
         }
     }
 
-    private fun open(next: Int) {
-        if (released || tracks.isEmpty() || failures > tracks.size) return
-        index = Math.floorMod(next, tracks.size)
+    private fun open() {
+        if (released || failures >= queue.size) return
         ready = false
         preparing = true
         runCatching {
             player.reset()
             player.setAudioAttributes(musicAttributes())
-            context.assets.openFd(tracks[index]).use { player.setDataSource(it) }
+            context.assets.openFd(queue.current).use { player.setDataSource(it) }
             player.prepareAsync()
         }.onFailure {
             preparing = false
             ready = false
+            queue.advance()
             failures += 1
-            if (failures <= tracks.size) open(index + 1)
+            if (failures < queue.size) open()
         }
     }
 

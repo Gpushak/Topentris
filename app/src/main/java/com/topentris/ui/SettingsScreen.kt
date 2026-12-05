@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topentris.game.GameMode
 import com.topentris.game.Generator
+import com.topentris.game.MusicSet
 import com.topentris.game.Preset
 import com.topentris.game.RotationSystem
 import com.topentris.game.ScoreTable
@@ -60,6 +61,14 @@ fun SettingsScreen(
                 checked = settings.music,
             ) { value ->
                 edit { it.copy(music = value) }
+            }
+            Text("Набор музыки", color = visuals.text, fontSize = 15.sp)
+            ChipRow {
+                MusicSet.entries.forEach { set ->
+                    ChoiceChip(set.title, settings.musicSet == set) {
+                        edit { it.copy(musicSet = set) }
+                    }
+                }
             }
             SliderRow(
                 title = "Громкость музыки",

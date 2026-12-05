@@ -92,9 +92,9 @@ fun TopentrisApp(repository: SettingsRepository) {
     LaunchedEffect(Unit) {
         repository.applyAuthorDefaultOnce()
     }
-    LaunchedEffect(settings.music, settings.musicVolume) {
+    LaunchedEffect(settings.music, settings.musicVolume, settings.musicSet) {
         soundtrack.setVolume(settings.musicVolume / 100f)
-        soundtrack.setEnabled(settings.music)
+        soundtrack.setMusic(settings.music, settings.musicSet)
     }
     LaunchedEffect(settings.sfxVolume) {
         effects.setVolume(settings.sfxVolume / 100f)

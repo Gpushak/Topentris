@@ -14,6 +14,7 @@ import com.topentris.game.GameMode
 import com.topentris.game.GameplaySettings
 import com.topentris.game.Generator
 import com.topentris.game.MatchSave
+import com.topentris.game.MusicSet
 import com.topentris.game.Preset
 import com.topentris.game.RotationSystem
 import com.topentris.game.SavedPreset
@@ -279,6 +280,7 @@ class SettingsRepository(private val context: Context) {
             controls = controls,
             music = this[Keys.music] ?: true,
             musicVolume = musicVolume,
+            musicSet = enumOr(this[Keys.musicSet], MusicSet.CLASSIC),
             sfxVolume = sfxVolume,
             scorePopups = this[Keys.scorePopups] ?: true,
             splitRotate = this[Keys.splitRotate] ?: true,
@@ -305,6 +307,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.arr] = settings.controls.arrMs
         this[Keys.soft] = settings.controls.softDropMs
         this[Keys.vibration] = settings.controls.vibration
+        this[Keys.musicSet] = settings.musicSet.name
         this[Keys.music] = settings.music
         this[Keys.musicVolume] = settings.musicVolume.coerceIn(0, 100)
         this[Keys.sfxVolume] = settings.sfxVolume.coerceIn(0, 100)
@@ -385,6 +388,7 @@ class SettingsRepository(private val context: Context) {
         val arr = intPreferencesKey("arr")
         val soft = intPreferencesKey("soft_drop")
         val vibration = booleanPreferencesKey("vibration")
+        val musicSet = stringPreferencesKey("musicSet")
         val music = booleanPreferencesKey("music")
         val musicVolume = intPreferencesKey("volume")
         val sfxVolume = intPreferencesKey("sfx_volume")
