@@ -26,6 +26,48 @@ class MatchSaveTest {
     }
 
     @Test
+    fun resumingSevenPlusXKeepsTheRemainingExtrasAcrossABagBoundary() {
+        val engine = GameEngine(GameConfig.author(), nextInt = { 0 })
+        val saved = MatchSave.decode(engine.capture().encode())!!
+        assertEquals(Generator.BAG_PLUS_X, saved.rules.generator)
+        assertEquals(4, saved.bagExtras.size)
+        val resumed = GameEngine(saved.rules, nextInt = { 0 }, restored = saved)
+
+        repeat(5) {
+            val drop = FrameInput(hardDrop = true)
+            engine.frame(0.0, drop)
+            resumed.frame(0.0, drop)
+            assertEquals(engine.capture(), resumed.capture())
+        }
+        assertEquals(2, resumed.capture().bagExtras.size)
+    }
+
+    @Test
+    fun resumingWithNoExtrasLeftRefillsAnOrdinaryBag() {
+        val endOfOpening = GameEngine(GameConfig.author(), nextInt = { 0 }).capture()
+            .copy(bag = emptyList(), bagExtras = emptyList())
+        val saved = MatchSave.decode(endOfOpening.encode())!!
+        val resumed = GameEngine(saved.rules, nextInt = { 0 }, restored = saved)
+
+        resumed.frame(0.0, FrameInput(hardDrop = true))
+
+        assertEquals(6, resumed.capture().bag.size)
+        assertTrue(resumed.capture().bagExtras.isEmpty())
+    }
+
+    @Test
+    fun savedAuthorMatchWithRerollKeepsItsGenerator() {
+        val oldRules = GameConfig.author().copy(generator = Generator.REROLL)
+        val original = GameEngine(oldRules, nextInt = { 0 }).capture()
+
+        val saved = MatchSave.decode(original.encode())!!
+        val resumed = GameEngine(saved.rules, nextInt = { 0 }, restored = saved)
+
+        assertEquals(Generator.REROLL, resumed.config.generator)
+        assertEquals(original, resumed.capture())
+    }
+
+    @Test
     fun zenTempoAndItsElapsedFallTimeSurviveAResume() {
         val engine = GameEngine(GameConfig.author(), zenFallMs = 650)
         engine.debugPiece(Piece.O, rotation = 0, x = 4, y = 0)

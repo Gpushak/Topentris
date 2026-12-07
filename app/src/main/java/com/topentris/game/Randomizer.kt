@@ -4,11 +4,16 @@ fun interface Randomizer {
     fun next(): Piece
 }
 
-class BagRandomizer(
-    pending: List<Piece> = emptyList(),
+class BagRandomizer private constructor(
+    pending: List<Piece>,
+    remainingExtras: List<Piece>?,
     private val nextInt: (Int) -> Int,
 ) : Randomizer {
+    constructor(pending: List<Piece> = emptyList(), nextInt: (Int) -> Int) :
+        this(pending, emptyList(), nextInt)
+
     private val bag = ArrayDeque(pending)
+    private val extras = ArrayDeque(remainingExtras ?: Piece.playable.toMutableList().apply { shuffle() })
 
     override fun next(): Piece {
         if (bag.isEmpty()) refill()
@@ -17,15 +22,37 @@ class BagRandomizer(
 
     fun pending(): List<Piece> = bag.toList()
 
+    internal fun pendingExtras(): List<Piece> = extras.toList()
+
     private fun refill() {
         val items = Piece.playable.toMutableList()
-        for (i in items.lastIndex downTo 1) {
-            val j = nextInt(i + 1)
-            val swapped = items[i]
-            items[i] = items[j]
-            items[j] = swapped
+        // One extra bag is split across the first four bags: 3, 2, 1, 1.
+        val extraCount = when (extras.size) {
+            7 -> 3
+            4 -> 2
+            2, 1 -> 1
+            else -> 0
         }
+        repeat(extraCount) { items.add(extras.removeFirst()) }
+        items.shuffle()
         bag.addAll(items)
+    }
+
+    private fun MutableList<Piece>.shuffle() {
+        for (i in lastIndex downTo 1) {
+            val j = nextInt(i + 1)
+            val swapped = this[i]
+            this[i] = this[j]
+            this[j] = swapped
+        }
+    }
+
+    companion object {
+        internal fun sevenPlusX(
+            pending: List<Piece> = emptyList(),
+            remainingExtras: List<Piece>? = null,
+            nextInt: (Int) -> Int,
+        ): BagRandomizer = BagRandomizer(pending, remainingExtras, nextInt)
     }
 }
 

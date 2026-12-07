@@ -205,9 +205,17 @@ fun RulesSettingsScreen(
             }
             RuleBlock(
                 title = "Какие фигуры выпадают",
-                hint = "«Все семь по очереди» не повторяет фигуру, пока не выпадут остальные. «Реже повтор» перебрасывает такую же один раз.",
+                hint = when (rules.generator) {
+                    Generator.BAG_PLUS_X -> "В первые четыре набора добавляются 3, 2, 1 и 1 фигура. Дальше идут наборы по семь."
+                    Generator.BAG -> "В каждом наборе по одной фигуре каждого типа в случайном порядке."
+                    Generator.REROLL -> "Если выпала та же фигура, игра перебрасывает её один раз."
+                    Generator.UNIFORM -> "Каждая фигура выбирается случайно с одинаковым шансом."
+                },
             ) {
                 ChipRow {
+                    ChoiceChip("7+X", rules.generator == Generator.BAG_PLUS_X) {
+                        edit { it.copy(rules = it.rules.copy(generator = Generator.BAG_PLUS_X)) }
+                    }
                     ChoiceChip("Все семь по очереди", rules.generator == Generator.BAG) {
                         edit { it.copy(rules = it.rules.copy(generator = Generator.BAG)) }
                     }

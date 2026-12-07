@@ -67,6 +67,7 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -529,12 +530,23 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                     fontFamily = FontFamily.Monospace,
                 )
             }
-            snap.survival?.let {
-                Text(
-                    formatSurvivalTime(it.elapsedMs.toLong()),
+            snap.survival?.let { progress ->
+                val tenths = ceil(progress.waveRemainingMs / 100.0).toLong()
+                val countdown = "${tenths / 10},${tenths % 10}"
+                Row(
                     modifier = Modifier.align(Alignment.CenterVertically),
-                    style = label,
-                )
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(formatSurvivalTime(progress.elapsedMs.toLong()), style = label)
+                    Text(
+                        countdown,
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = "До волны $countdown с"
+                        },
+                        style = label.copy(color = visuals.accent, fontFeatureSettings = "tnum"),
+                    )
+                }
             }
             Text(
                 "Ур. ${snap.level} · Лин. ${snap.lines}",
@@ -983,10 +995,9 @@ private val GrayBlockFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setT
 
 private fun Modifier.survivalIndicatorSemantics(progress: SurvivalProgress?): Modifier {
     if (progress == null) return this
-    val seconds = ceil((progress.waveAtMs - progress.elapsedMs).coerceAtLeast(0.0) / 1000).toInt()
     val maximum = survivalMaxRows(progress.waveAtMs)
     return semantics {
-        contentDescription = "До волны: $seconds с. Рядов после отмен: ${progress.pendingRows}. Максимум: $maximum."
+        contentDescription = "Рядов после отмен: ${progress.pendingRows}. Максимум: $maximum."
     }
 }
 
@@ -1007,7 +1018,7 @@ private fun DrawScope.drawSurvivalIndicator(
     val bottom = metrics.top + fieldHeight
     val height = (pitch * 0.82f).coerceAtLeast(1f)
     val radius = CornerRadius(if (visuals.lcd) 0f else width * 0.22f)
-    val pulseElapsed = (5.0 - (progress.waveAtMs - progress.elapsedMs) / 1000).coerceIn(0.0, 5.0)
+    val pulseElapsed = (5.0 - progress.waveRemainingMs / 1000).coerceIn(0.0, 5.0)
     val phase = 0.55 * pulseElapsed + 0.085 * pulseElapsed * pulseElapsed
     val alpha = if (animate && pulseElapsed > 0) {
         (0.80 + 0.20 * cos(2 * PI * phase)).toFloat()

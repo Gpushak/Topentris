@@ -18,6 +18,7 @@ class GameEngine(
     private val queue = ArrayDeque<Piece>()
     private val randomizer: Randomizer = when (config.generator) {
         Generator.BAG -> BagRandomizer(pending = restored?.bag.orEmpty(), nextInt = nextInt)
+        Generator.BAG_PLUS_X -> BagRandomizer.sevenPlusX(restored?.bag.orEmpty(), restored?.bagExtras, nextInt)
         Generator.REROLL -> RerollRandomizer(startPrevious = restored?.rerollPrevious, nextInt = nextInt)
         Generator.UNIFORM -> UniformRandomizer(nextInt)
     }
@@ -67,6 +68,7 @@ class GameEngine(
             }
         }
         val piece = active
+        val bagRandomizer = randomizer as? BagRandomizer
         return MatchSave(
             rules = config,
             controls = controls,
@@ -85,7 +87,8 @@ class GameEngine(
             holdUsed = holdUsed,
             active = piece?.let { ActiveState(it.type, it.rotation, it.x, it.y) },
             queue = queue.toList(),
-            bag = (randomizer as? BagRandomizer)?.pending().orEmpty(),
+            bag = bagRandomizer?.pending().orEmpty(),
+            bagExtras = bagRandomizer?.pendingExtras().orEmpty(),
             rerollPrevious = (randomizer as? RerollRandomizer)?.previousPiece(),
             grid = rows,
             zenFallMs = zenFallMs,
@@ -167,8 +170,9 @@ class GameEngine(
     private fun raiseDueSurvivalWaves() {
         var progress = survivalProgress ?: return
         while (state == PlayState.PLAYING && progress.elapsedMs >= progress.waveAtMs) {
-            if (progress.pendingRows > 0 && addGarbageRows(progress.pendingRows)) {
-                survivalRise = SurvivalRise(progress.waveAtMs, progress.pendingRows)
+            val rows = progress.pendingRows
+            if (rows > 0 && addGarbageRows(rows)) {
+                survivalRise = SurvivalRise(progress.waveAtMs, rows)
             }
             if (state != PlayState.PLAYING) break
             progress = progress.planNextWave(nextInt)

@@ -27,6 +27,7 @@ data class MatchSave(
     val prikolMode: Boolean = false,
     val zenFallMs: Int? = null,
     val survival: SurvivalProgress? = null,
+    val bagExtras: List<Piece> = emptyList(),
 ) {
     val mode: GameMode
         get() = when {
@@ -57,7 +58,9 @@ data class MatchSave(
         val piece = active
         appendLine(if (piece == null) "-" else "${piece.type.name},${piece.rotation},${piece.x},${piece.y}")
         appendLine(queue.joinToString("") { it.name })
-        appendLine(if (bag.isEmpty()) "-" else bag.joinToString("") { it.name })
+        append(encodeBag(bag))
+        if (rules.generator == Generator.BAG_PLUS_X) append(',').append(encodeBag(bagExtras))
+        appendLine()
         appendLine(rerollPrevious?.name ?: "-")
         grid.forEach { appendLine(it) }
     }
@@ -75,26 +78,37 @@ data class MatchSave(
             val legacySurvival = stats.size == 14
             val survival = when {
                 legacySurvival -> SurvivalProgress(ranked = false)
-                stats.size >= 18 -> SurvivalProgress(
-                    elapsedMs = stats[13].toDouble(),
-                    waveAtMs = stats[14].toDouble(),
-                    waveRows = stats[15].toInt(),
-                    cancelledRows = stats[16].toInt(),
-                    ranked = stats[17] == "1",
-                ).also {
-                    require(it.elapsedMs.isFinite() && it.elapsedMs >= 0 && it.elapsedMs < it.waveAtMs)
-                    require(it.waveAtMs.isFinite() && it.waveRows in 1..survivalMaxRows(it.waveAtMs))
-                    require(it.cancelledRows in 0..it.waveRows)
+                stats.size >= 18 -> {
+                    val elapsedMs = stats[13].toDouble()
+                    val waveAtMs = stats[14].toDouble()
+                    val waveRows = stats[15].toInt()
+                    val cancelledRows = stats[16].toInt()
+                    // Older saves could store the time bonus separately after a full cancellation.
+                    val savedDelayMs = stats.getOrNull(18)?.toDouble() ?: 0.0
+                    val deadline = waveAtMs + savedDelayMs
+                    require(elapsedMs.isFinite() && elapsedMs >= 0 && elapsedMs < waveAtMs)
+                    require(waveAtMs.isFinite() && waveRows in 1..survivalMaxRows(waveAtMs))
+                    require(cancelledRows in 0..waveRows)
+                    require(savedDelayMs.isFinite() && savedDelayMs >= 0.0 && deadline.isFinite())
+                    SurvivalProgress(
+                        elapsedMs = elapsedMs,
+                        waveAtMs = deadline,
+                        waveRows = waveRows,
+                        cancelledRows = cancelledRows,
+                        ranked = stats[17] == "1",
+                    )
                 }
                 else -> null
             }
-            val matchRules = if (legacySurvival) GameConfig.author() else rules
+            val matchRules = if (legacySurvival) GameConfig.author().copy(generator = Generator.REROLL) else rules
             val hold = pieceOrNull(lines[index++])
             val holdUsed = lines[index++] == "1"
             val active = activeOrNull(lines[index++])
             val queue = pieces(lines[index++])
             val bagLine = lines[index++]
-            val bag = if (bagLine == "-") emptyList() else pieces(bagLine)
+            val bag = decodeBag(bagLine.substringBefore(','))
+            val bagExtras = decodeBag(bagLine.substringAfter(',', "-"))
+            require(bagExtras.size in listOf(0, 1, 2, 4) && bagExtras.distinct().size == bagExtras.size)
             val reroll = pieceOrNull(lines[index++])
             val grid = lines.subList(index, lines.size).filter { it.isNotEmpty() }
             require(grid.size == ROWS + 8)
@@ -124,6 +138,7 @@ data class MatchSave(
                 zenFallMs = stats.getOrNull(12)?.takeIf { it.isNotEmpty() }?.toInt()
                     ?.also { require(ZenTempo.isValid(it)) },
                 survival = survival,
+                bagExtras = bagExtras,
             )
         }
     }
@@ -137,6 +152,10 @@ private fun pieceOrNull(raw: String): Piece? {
 }
 
 private fun pieces(raw: String): List<Piece> = raw.map { char -> Piece.playable.first { it.name == char.toString() } }
+
+private fun encodeBag(bag: List<Piece>): String = if (bag.isEmpty()) "-" else bag.joinToString("") { it.name }
+
+private fun decodeBag(raw: String): List<Piece> = if (raw == "-") emptyList() else pieces(raw)
 
 private fun activeOrNull(raw: String): ActiveState? {
     if (raw == "-") return null

@@ -129,7 +129,10 @@ class SettingsRepository(private val context: Context) {
             prefs.writePresets(prefs.savedPresets().filterNot { it.name == name })
             for (mode in listOf(GameMode.FREE, GameMode.ZEN)) {
                 val key = preferredPresetKey(mode)
-                if (prefs[key] == name) prefs.remove(key)
+                if (prefs[key] == name) {
+                    prefs.writeModeSettings(mode, prefs.toSettings(mode))
+                    prefs.remove(key)
+                }
             }
         }
     }
@@ -225,7 +228,16 @@ class SettingsRepository(private val context: Context) {
         val settings = freeSettings()
         val keys = modePresetKeys(mode) ?: return settings
 
-        val rules = this[keys.rules]?.let { runCatching { decodeRules(it).detectPreset() }.getOrNull() }
+        val rules = this[keys.rules]?.let { raw ->
+            runCatching {
+                val saved = decodeRules(raw)
+                if (saved.preset == Preset.AUTHOR && this[keys.preferredPreset] == null) {
+                    GameConfig.author()
+                } else {
+                    saved.detectPreset()
+                }
+            }.getOrNull()
+        }
         val controls = this[keys.controls]?.let { runCatching { decodeControls(it) }.getOrNull() }
         return settings.applyConfiguration(
             GameplaySettings(
@@ -264,6 +276,10 @@ class SettingsRepository(private val context: Context) {
                 queueSize = if ((this[Keys.queue] ?: 5) <= 1) 1 else 5,
                 scoreTable = enumOr(this[Keys.score], ScoreTable.GUIDELINE),
             )
+        } else if (preset == Preset.AUTHOR && this[Keys.preferredPreset] != null) {
+            // A named preset can still point to the rules from the previous Author preset.
+            val author = GameConfig.author()
+            author.copy(generator = enumOr(this[Keys.generator], author.generator))
         } else {
             GameConfig.of(preset)
         }

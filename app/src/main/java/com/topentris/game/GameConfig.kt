@@ -21,7 +21,7 @@ internal object ZenTempo {
 
 enum class RotationSystem { SRS, CLASSIC }
 
-enum class Generator { BAG, REROLL, UNIFORM }
+enum class Generator { BAG, REROLL, UNIFORM, BAG_PLUS_X }
 
 enum class ScoreTable { CLASSIC, GUIDELINE }
 
@@ -69,7 +69,7 @@ data class GameConfig(
             preset = Preset.AUTHOR,
             rotation = RotationSystem.SRS,
             twoStateSz = false,
-            generator = Generator.REROLL,
+            generator = Generator.BAG_PLUS_X,
             hold = true,
             ghost = true,
             hardDrop = true,

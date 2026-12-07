@@ -18,6 +18,18 @@ class BagTest {
     }
 
     @Test
+    fun sevenPlusXDealsOneOfEachExtraAcrossTheFirstFourBags() {
+        val random = Random(1)
+        val randomizer = BagRandomizer.sevenPlusX { random.nextInt(it) }
+        val sizes = listOf(10, 9, 8, 8, 7, 7)
+        val bags = sizes.map { size -> List(size) { randomizer.next() } }
+        val playable = Piece.playable.toSet()
+
+        for (bag in bags) assertEquals(playable, bag.toSet())
+        assertEquals(Piece.playable.associateWith { 5 }, bags.take(4).flatten().groupingBy { it }.eachCount())
+    }
+
+    @Test
     fun rerollDrawsAgainWhenThePieceRepeats() {
         val rolls = ArrayDeque(listOf(0, 0, 2))
         val randomizer = RerollRandomizer { rolls.removeFirst() }
