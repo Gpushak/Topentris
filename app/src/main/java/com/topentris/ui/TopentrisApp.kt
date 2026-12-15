@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,12 +29,13 @@ import com.topentris.game.GameConfig
 import com.topentris.game.GameMode
 import com.topentris.game.MatchSave
 import com.topentris.game.SettingsState
+import com.topentris.game.TrainingStage
 import kotlinx.coroutines.launch
 
-private enum class Page { MENU, MODES, GAME, SETTINGS, RULES, RECORDS }
+private enum class Page { MENU, MODES, TRAINING, GAME, SETTINGS, RULES, RECORDS }
 
 private data class Session(
-    val mode: GameMode,
+    val mode: GameMode?,
     val rules: GameConfig,
     val controls: ControlConfig,
     val scorePopups: Boolean,
@@ -43,6 +45,8 @@ private data class Session(
     val id: Int,
     val resume: MatchSave? = null,
     val zenFallMs: Int? = null,
+    val blitzSpeed: Int? = null,
+    val training: TrainingStage? = null,
 )
 
 @Composable
@@ -50,6 +54,7 @@ fun TopentrisApp(repository: SettingsRepository) {
     val settingsState by repository.settings.collectAsState(initial = SettingsState())
     val settings = settingsState.settings
     val zenState by repository.zenSettings.collectAsState(initial = SettingsState())
+    val blitzState by repository.blitzSettings.collectAsState(initial = SettingsState())
     val survivalState = SettingsState(
         settings = settings.copy(
             rules = GameConfig.author(),
@@ -58,6 +63,7 @@ fun TopentrisApp(repository: SettingsRepository) {
     )
     fun modeState(mode: GameMode): SettingsState = when (mode) {
         GameMode.FREE -> settingsState
+        GameMode.BLITZ -> blitzState
         GameMode.ZEN -> zenState
         GameMode.SURVIVAL -> survivalState
     }
@@ -102,7 +108,7 @@ fun TopentrisApp(repository: SettingsRepository) {
 
     val onMenuBack: () -> Unit = {
         page = when (page) {
-            Page.RULES, Page.RECORDS -> Page.MODES
+            Page.RULES, Page.RECORDS, Page.TRAINING -> Page.MODES
             else -> Page.MENU
         }
     }
@@ -110,115 +116,150 @@ fun TopentrisApp(repository: SettingsRepository) {
 
     TopentrisTheme(settings.visualStyle) {
         Surface(Modifier.fillMaxSize(), color = LocalVisuals.current.background) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                when (page) {
-                    Page.MENU -> MenuScreen(
-                        onNewGame = { page = Page.MODES },
-                        onContinue = saved?.let { save ->
-                            {
+            val world = if (LocalVisuals.current.digital) remember { VoidWorld() } else null
+            if (world != null) VoidBackground(world, soundtrack)
+            CompositionLocalProvider(LocalWorld provides world) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    when (page) {
+                        Page.MENU -> MenuScreen(
+                            soundtrack = soundtrack,
+                            onNewGame = { page = Page.MODES },
+                            onContinue = saved?.let { save ->
+                                {
+                                    session = Session(
+                                        mode = save.mode,
+                                        rules = save.rules,
+                                        controls = save.controls,
+                                        scorePopups = modeState(save.mode).settings.scorePopups,
+                                        splitRotate = settings.splitRotate,
+                                        showButtons = settings.showButtons,
+                                        prikolMode = save.prikolMode,
+                                        id = nextId,
+                                        resume = save,
+                                        zenFallMs = save.zenFallMs,
+                                        blitzSpeed = save.blitzSpeed,
+                                    )
+                                    nextId += 1
+                                    page = Page.GAME
+                                }
+                            },
+                            onSettings = { page = Page.SETTINGS },
+                        )
+                        Page.MODES -> ModeSelectionScreen(
+                            onTraining = { page = Page.TRAINING },
+                            onPlay = { mode ->
+                                scope.launch { repository.clearMatch() }
+                                val modeSettings = modeState(mode).settings
                                 session = Session(
-                                    mode = save.mode,
-                                    rules = save.rules,
-                                    controls = save.controls,
-                                    scorePopups = modeState(save.mode).settings.scorePopups,
+                                    mode = mode,
+                                    rules = modeSettings.rules,
+                                    controls = modeSettings.controls,
+                                    scorePopups = modeSettings.scorePopups,
                                     splitRotate = settings.splitRotate,
                                     showButtons = settings.showButtons,
-                                    prikolMode = save.prikolMode,
+                                    prikolMode = settings.prikolMode,
                                     id = nextId,
-                                    resume = save,
-                                    zenFallMs = save.zenFallMs,
+                                    zenFallMs = zenState.zenFallMs.takeIf { mode == GameMode.ZEN },
+                                    blitzSpeed = blitzState.blitzSpeed.takeIf { mode == GameMode.BLITZ },
                                 )
                                 nextId += 1
                                 page = Page.GAME
+                            },
+                            onRules = { mode ->
+                                selectedMode = mode
+                                page = Page.RULES
+                            },
+                            onRecords = { mode ->
+                                selectedMode = mode
+                                page = Page.RECORDS
+                            },
+                            onBack = onMenuBack,
+                        )
+                        Page.TRAINING -> TrainingScreen(
+                            onStart = { stage ->
+                                session = Session(
+                                    mode = null,
+                                    rules = GameConfig.guideline().copy(hold = false),
+                                    controls = settings.controls,
+                                    scorePopups = false,
+                                    splitRotate = settings.splitRotate || !settings.showButtons,
+                                    showButtons = settings.showButtons,
+                                    prikolMode = false,
+                                    id = nextId++,
+                                    training = stage,
+                                )
+                                page = Page.GAME
+                            },
+                            onBack = onMenuBack,
+                        )
+                        Page.GAME -> {
+                            val current = session
+                            if (current == null) {
+                                MenuScreen(
+                                    soundtrack = soundtrack,
+                                    onNewGame = { page = Page.MODES },
+                                    onContinue = null,
+                                    onSettings = { page = Page.SETTINGS },
+                                )
+                            } else {
+                                GameScreen(
+                                    survival = current.mode == GameMode.SURVIVAL,
+                                    rules = current.rules,
+                                    controls = current.controls,
+                                    sessionId = current.id,
+                                    repository = repository,
+                                    soundtrack = soundtrack,
+                                    effects = effects,
+                                    scorePopups = current.scorePopups,
+                                    splitRotate = current.splitRotate,
+                                    showButtons = current.showButtons,
+                                    dropSensitivity = settings.dropSensitivity,
+                                    prikolMode = current.prikolMode,
+                                    prikolVolume = settings.prikolSfxVolume / 100f,
+                                    resume = current.resume,
+                                    zenFallMs = current.zenFallMs,
+                                    blitzSpeed = current.blitzSpeed,
+                                    training = current.training,
+                                    onExit = {
+                                        page = if (current.training == null) Page.MENU else Page.TRAINING
+                                    },
+                                    onRestart = {
+                                        if (current.training == null) scope.launch { repository.clearMatch() }
+                                        session = current.copy(id = nextId++, resume = null)
+                                    },
+                                    onTrainingSuccess = {
+                                        session = current.copy(id = nextId++, training = current.training?.next())
+                                    },
+                                )
                             }
-                        },
-                        onSettings = { page = Page.SETTINGS },
-                    )
-                    Page.MODES -> ModeSelectionScreen(
-                        onPlay = { mode ->
-                            scope.launch { repository.clearMatch() }
-                            val modeSettings = modeState(mode).settings
-                            session = Session(
+                        }
+                        Page.SETTINGS -> SettingsScreen(
+                            settings = settings,
+                            soundtrack = soundtrack,
+                            edit = { transform -> scope.launch { repository.update(transform) } },
+                            onBack = onMenuBack,
+                        )
+                        Page.RULES -> {
+                            val mode = selectedMode
+                            RulesSettingsScreen(
                                 mode = mode,
-                                rules = modeSettings.rules,
-                                controls = modeSettings.controls,
-                                scorePopups = modeSettings.scorePopups,
-                                splitRotate = settings.splitRotate,
-                                showButtons = settings.showButtons,
-                                prikolMode = settings.prikolMode,
-                                id = nextId,
-                                zenFallMs = zenState.zenFallMs.takeIf { mode == GameMode.ZEN },
-                            )
-                            nextId += 1
-                            page = Page.GAME
-                        },
-                        onRules = { mode ->
-                            selectedMode = mode
-                            page = Page.RULES
-                        },
-                        onRecords = { mode ->
-                            selectedMode = mode
-                            page = Page.RECORDS
-                        },
-                        onBack = onMenuBack,
-                    )
-                    Page.GAME -> {
-                        val current = session
-                        if (current == null) {
-                            MenuScreen(
-                                onNewGame = { page = Page.MODES },
-                                onContinue = null,
-                                onSettings = { page = Page.SETTINGS },
-                            )
-                        } else {
-                            GameScreen(
-                                mode = current.mode,
-                                rules = current.rules,
-                                controls = current.controls,
-                                sessionId = current.id,
-                                repository = repository,
-                                soundtrack = soundtrack,
-                                effects = effects,
-                                scorePopups = current.scorePopups,
-                                splitRotate = current.splitRotate,
-                                showButtons = current.showButtons,
-                                prikolMode = current.prikolMode,
-                                prikolVolume = settings.prikolSfxVolume / 100f,
-                                resume = current.resume,
-                                zenFallMs = current.zenFallMs,
-                                onExit = { page = Page.MENU },
-                                onRestart = {
-                                    scope.launch { repository.clearMatch() }
-                                    session = current.copy(id = nextId, resume = null)
-                                    nextId += 1
-                                },
+                                state = modeState(mode),
+                                onZenFallMsChange = { ms -> scope.launch { repository.setZenFallMs(ms) } },
+                                onBlitzSpeedChange = { speed -> scope.launch { repository.setBlitzSpeed(speed) } },
+                                edit = { transform -> scope.launch { repository.updateRules(mode, transform) } },
+                                onSelectBuiltIn = { preset -> scope.launch { repository.selectBuiltIn(mode, preset) } },
+                                onSelectSaved = { name -> scope.launch { repository.selectSavedPreset(mode, name) } },
+                                onSave = { name -> scope.launch { repository.savePreset(mode, name) } },
+                                onDelete = { name -> scope.launch { repository.deletePreset(name) } },
+                                onBack = onMenuBack,
                             )
                         }
-                    }
-                    Page.SETTINGS -> SettingsScreen(
-                        settings = settings,
-                        edit = { transform -> scope.launch { repository.update(transform) } },
-                        onBack = onMenuBack,
-                    )
-                    Page.RULES -> {
-                        val mode = selectedMode
-                        RulesSettingsScreen(
-                            mode = mode,
-                            state = modeState(mode),
-                            onZenFallMsChange = { ms -> scope.launch { repository.setZenFallMs(ms) } },
-                            edit = { transform -> scope.launch { repository.updateRules(mode, transform) } },
-                            onSelectBuiltIn = { preset -> scope.launch { repository.selectBuiltIn(mode, preset) } },
-                            onSelectSaved = { name -> scope.launch { repository.selectSavedPreset(mode, name) } },
-                            onSave = { name -> scope.launch { repository.savePreset(mode, name) } },
-                            onDelete = { name -> scope.launch { repository.deletePreset(name) } },
+                        Page.RECORDS -> RecordsScreen(
+                            mode = selectedMode,
+                            repository = repository,
                             onBack = onMenuBack,
                         )
                     }
-                    Page.RECORDS -> RecordsScreen(
-                        mode = selectedMode,
-                        repository = repository,
-                        onBack = onMenuBack,
-                    )
                 }
             }
         }

@@ -47,6 +47,13 @@ fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> 
             records.zen.forEachIndexed { index, record ->
                 RecordRow(index + 1, record.score, formatZenTempo(record.fallMs))
             }
+        } else if (mode == GameMode.BLITZ) {
+            if (records.blitz.isEmpty()) {
+                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+            }
+            records.blitz.forEachIndexed { index, record ->
+                RecordRow(index + 1, record.score, formatBlitzSpeed(record.speed))
+            }
         } else if (mode == GameMode.SURVIVAL) {
             if (records.survival.isEmpty()) {
                 Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
@@ -98,6 +105,14 @@ private fun RecordRow(place: Int, score: Int, detail: String? = null) {
         Spacer(Modifier.weight(1f))
         Text(formatScore(score), color = visuals.text, fontFamily = FontFamily.Monospace, fontSize = 16.sp)
     }
+}
+
+internal fun formatBlitzSpeed(speed: Int): String = "×$speed"
+
+internal fun blitzSpeedHint(speed: Int): String {
+    val times = if (speed in 2..4) "раза" else "раз"
+    return "Уровень растёт в $speed $times быстрее, чем в классическом. " +
+        "Очки считаются по уровню и поэтому тоже растут быстрее."
 }
 
 internal fun formatZenTempo(fallMs: Int): String =

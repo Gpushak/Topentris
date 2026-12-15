@@ -15,13 +15,20 @@ android {
 
     defaultConfig {
         applicationId = "com.topentris"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.4.5"
+        versionCode = 10
+        versionName = "2.0.0"
     }
 
     buildTypes {
+        debug {
+            if (providers.gradleProperty("voidPreview").isPresent) {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["appLabel"] = "Digital Void Preview"
+            }
+        }
         release {
             isMinifyEnabled = false
         }

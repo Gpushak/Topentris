@@ -5,14 +5,40 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.topentris.game.MusicSet
+import kotlin.math.sqrt
 
-/** Loops the current soundtrack. Quiet while a match is paused or the app is in the background. */
+internal const val AUTO_FADE_MS = 1800
+internal const val SKIP_FADE_MS = 480
+
+internal fun fadeGain(progress: Float) = sqrt(progress.coerceIn(0f, 1f))
+
+/** Plays the selected soundtrack while the app is in the foreground. */
 class Soundtrack(private val context: Context) {
-    private val player = MediaPlayer()
+    internal data class Playback(
+        val enabled: Boolean,
+        val track: String? = null,
+        val positionMs: Int = 0,
+        val durationMs: Int = 0,
+        val playing: Boolean = false,
+        val canSkip: Boolean = false,
+    )
+
+    private var player = MediaPlayer()
+    private val timer = Handler(Looper.getMainLooper())
+    private var tail: MediaPlayer? = null
+    private var fadeStart = 0L
+    private var fadeMs = 0
+    private var mix = 1f
+    private var duck = 1f
+    private val tick = Runnable { updateMix() }
     private val audio = context.getSystemService(AudioManager::class.java)
     private val classic = TrackQueue(tracksIn("music", ".ogg", ".flac"))
     private val ultrakill = TrackQueue(tracksIn("ultrakill", ".mp3"))
+    private val techno = TrackQueue(tracksIn("techno", ".mp3"))
     private val metal = TrackQueue(tracksIn("prikol/MetalOst", ".mp3"))
     private var selected = classic
     private var prikolMode = false
@@ -21,9 +47,13 @@ class Soundtrack(private val context: Context) {
     private var level = 0.8f
     private var foreground = false
     private var matchPaused = false
+    private var manuallyPaused = false
+    private var playDuringPause = false
     private var wantPlay = false
+    private var hasFocus = false
     private var preparing = false
     private var ready = false
+    private var seekPositionMs: Int? = null
     private var failures = 0
     private var released = false
 
@@ -32,35 +62,98 @@ class Soundtrack(private val context: Context) {
         .setOnAudioFocusChangeListener { change -> onFocus(change) }
         .build()
 
-    init {
+    init { bindPlayer() }
+
+    private fun bindPlayer() {
         player.setAudioAttributes(musicAttributes())
-        player.setOnPreparedListener { prepared ->
+        player.setOnPreparedListener {
             preparing = false
             ready = true
             failures = 0
-            prepared.setVolume(level, level)
-            if (queue.positionMs > 0) prepared.seekTo(queue.positionMs)
+            applyVolumes()
+            if (queue.positionMs > 0) seek(queue.current, queue.positionMs)
             queue.positionMs = 0
-            if (wantPlay) prepared.start()
+            startPlayer()
+        }
+        player.setOnSeekCompleteListener {
+            seekPositionMs = null
+            timer.removeCallbacks(tick)
+            timer.post(tick)
         }
         player.setOnCompletionListener {
+            timer.removeCallbacks(tick)
+            finishFade()
             ready = false
             queue.advance()
-            if (!released && wantPlay) open()
+            if (!released && enabled && foreground) open()
         }
         player.setOnErrorListener { _, _, _ ->
+            timer.removeCallbacks(tick)
+            finishFade()
             preparing = false
             ready = false
-            queue.advance()
+            queue.advance(rememberCurrent = false)
             failures += 1
-            if (!released && wantPlay && failures < queue.size) open()
+            if (!released && enabled && foreground) open()
             true
         }
     }
 
+    internal fun playback(): Playback {
+        if (released || !enabled) return Playback(enabled = false)
+        val track = if (failures < queue.size) queue.current else null
+        val status = Playback(
+            enabled = true,
+            track = track,
+            playing = preparing && wantPlay && hasFocus,
+            canSkip = track != null && queue.size > 1,
+        )
+        if (!ready) return status
+        return runCatching {
+            status.copy(
+                positionMs = seekPositionMs ?: player.currentPosition,
+                durationMs = player.duration,
+                playing = player.isPlaying,
+            )
+        }.getOrDefault(status)
+    }
+
+    internal fun togglePlayback() {
+        if (released || !enabled || !foreground || failures >= queue.size) return
+        manuallyPaused = playback().playing
+        playDuringPause = matchPaused && !manuallyPaused
+        sync()
+    }
+
+    internal fun seek(track: String, positionMs: Int) {
+        if (released || !ready || track != queue.current) return
+        runCatching {
+            val target = positionMs.coerceIn(0, player.duration)
+            finishFade()
+            player.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST)
+            seekPositionMs = target
+        }
+    }
+
+    internal fun previous(track: String) {
+        if (released || !enabled || !foreground || !ready || track != queue.current) return
+        if (playback().positionMs >= 3_000 || !queue.rewind()) {
+            seek(track, 0)
+        } else {
+            open()
+        }
+    }
+
+    internal fun skip() {
+        if (released || !enabled || !foreground || queue.size < 2) return
+        queue.advance()
+        failures = 0
+        open()
+    }
+
     fun setVolume(fraction: Float) {
         level = fraction.coerceIn(0f, 1f)
-        runCatching { if (ready) player.setVolume(level, level) }
+        applyVolumes()
     }
 
     fun setMusic(value: Boolean, set: MusicSet) {
@@ -68,6 +161,7 @@ class Soundtrack(private val context: Context) {
         selected = when (set) {
             MusicSet.CLASSIC -> classic
             MusicSet.ULTRAKILL -> ultrakill
+            MusicSet.TECHNO -> techno
         }
         updateQueue()
     }
@@ -79,6 +173,7 @@ class Soundtrack(private val context: Context) {
 
     fun setMatch(prikolMode: Boolean, paused: Boolean) {
         if (released) return
+        if (matchPaused != paused) playDuringPause = false
         matchPaused = paused
         this.prikolMode = prikolMode
         updateQueue()
@@ -88,8 +183,11 @@ class Soundtrack(private val context: Context) {
         if (released) return
         val next = if (prikolMode && metal.size > 0) metal else selected
         if (next !== queue) {
-            if (ready) queue.positionMs = runCatching { player.currentPosition }.getOrDefault(0)
+            if (ready) queue.positionMs = seekPositionMs ?: runCatching { player.currentPosition }.getOrDefault(0)
+            timer.removeCallbacks(tick)
+            finishFade()
             player.reset()
+            seekPositionMs = null
             ready = false
             preparing = false
             failures = 0
@@ -102,28 +200,47 @@ class Soundtrack(private val context: Context) {
         released = true
         wantPlay = false
         abandonFocus()
+        timer.removeCallbacks(tick)
+        finishFade()
         runCatching { player.release() }
     }
 
     private fun sync() {
         if (released) return
-        wantPlay = enabled && foreground && !matchPaused && queue.size > 0
-        if (!wantPlay) {
+        val available = enabled && foreground && queue.size > 0
+        wantPlay = available && !manuallyPaused && (!matchPaused || playDuringPause)
+        if (wantPlay) {
+            if (!hasFocus) {
+                hasFocus = audio?.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+            startPlayer()
+        } else {
             pausePlayer()
             abandonFocus()
-            return
         }
-        requestFocus()
-        when {
-            preparing -> Unit
-            ready -> startPlayer()
-            else -> open()
-        }
+        if (available && !preparing && !ready) open()
     }
 
-    private fun open() {
+    private fun open(overlapMs: Int = SKIP_FADE_MS) {
         if (released || failures >= queue.size) return
+        timer.removeCallbacks(tick)
+        if (ready && wantPlay && hasFocus && runCatching { player.isPlaying }.getOrDefault(false)) {
+            // Keep exactly one audible tail while the next decoder prepares.
+            if (tail == null || mix >= .5f) {
+                tail?.release()
+                tail = player
+                player.setOnCompletionListener(null)
+                player.setOnErrorListener { _, _, _ -> true }
+                player.setOnSeekCompleteListener(null)
+                player = MediaPlayer()
+                bindPlayer()
+            }
+            fadeMs = overlapMs
+            mix = 0f
+            fadeStart = 0L
+        }
         ready = false
+        seekPositionMs = null
         preparing = true
         runCatching {
             player.reset()
@@ -133,29 +250,73 @@ class Soundtrack(private val context: Context) {
         }.onFailure {
             preparing = false
             ready = false
-            queue.advance()
+            queue.advance(rememberCurrent = false)
             failures += 1
-            if (failures < queue.size) open()
+            if (failures < queue.size) open() else finishFade()
         }
     }
 
     private fun startPlayer() {
+        if (!ready || !wantPlay || !hasFocus) return
         runCatching {
             if (!player.isPlaying) player.start()
+            if (tail != null && fadeStart == 0L) {
+                fadeStart = SystemClock.uptimeMillis()
+                fadeMs = minOf(fadeMs, tail?.let { it.duration - it.currentPosition }?.coerceAtLeast(1) ?: 1)
+            }
+            timer.removeCallbacks(tick)
+            timer.post(tick)
         }
     }
 
+    private fun updateMix() {
+        if (!ready || released || !wantPlay || !hasFocus) return
+        if (tail != null) {
+            mix = ((SystemClock.uptimeMillis() - fadeStart).toFloat() / fadeMs).coerceIn(0f, 1f)
+            if (mix >= 1f) finishFade() else applyVolumes()
+        }
+        if (tail != null) {
+            timer.postDelayed(tick, 16L)
+            return
+        }
+        val duration = runCatching { player.duration }.getOrDefault(0)
+        val remaining = runCatching { duration - player.currentPosition }.getOrDefault(-1)
+        if (queue.size > 1 && remaining in 80..AUTO_FADE_MS && duration > 4000 && seekPositionMs == null) {
+            queue.advance()
+            open(remaining)
+            return
+        }
+        timer.postDelayed(tick, (remaining.toLong() - AUTO_FADE_MS).coerceIn(60L, 1000L))
+    }
+
+    private fun applyVolumes() {
+        val gain = level * duck
+        val incoming = gain * fadeGain(mix)
+        val outgoing = gain * fadeGain(1f - mix)
+        if (ready) runCatching { player.setVolume(incoming, incoming) }
+        runCatching { tail?.setVolume(outgoing, outgoing) }
+    }
+
+    private fun finishFade() {
+        tail?.release()
+        tail = null
+        mix = 1f
+        fadeStart = 0L
+        applyVolumes()
+    }
+
     private fun pausePlayer() {
+        timer.removeCallbacks(tick)
+        finishFade()
         runCatching {
             if (ready && player.isPlaying) player.pause()
         }
     }
 
-    private fun requestFocus() {
-        audio?.requestAudioFocus(focusRequest)
-    }
-
     private fun abandonFocus() {
+        hasFocus = false
+        duck = 1f
+        applyVolumes()
         audio?.abandonAudioFocusRequest(focusRequest)
     }
 
@@ -163,16 +324,21 @@ class Soundtrack(private val context: Context) {
         if (released) return
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
-                runCatching { player.setVolume(level, level) }
-                if (wantPlay) startPlayer()
+                hasFocus = wantPlay
+                duck = 1f
+                applyVolumes()
+                startPlayer()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                val ducked = level * 0.35f
-                runCatching { player.setVolume(ducked, ducked) }
+                duck = .35f
+                applyVolumes()
             }
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            -> pausePlayer()
+            -> {
+                hasFocus = false
+                pausePlayer()
+            }
         }
     }
 

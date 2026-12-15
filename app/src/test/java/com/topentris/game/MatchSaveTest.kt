@@ -3,6 +3,7 @@ package com.topentris.game
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,6 +66,24 @@ class MatchSaveTest {
 
         assertEquals(Generator.REROLL, resumed.config.generator)
         assertEquals(original, resumed.capture())
+    }
+
+    @Test
+    fun blitzSpeedSurvivesAResumeAndStaysDistinctFromZenAndClassic() {
+        val encoded = GameEngine(GameConfig.author(), blitzSpeed = 4).capture().encode()
+        assertEquals(13, encoded.lines()[3].split(',').size)
+        val saved = MatchSave.decode(encoded)!!
+        assertEquals(GameMode.BLITZ, saved.mode)
+        assertEquals(4, saved.blitzSpeed)
+        assertNull(saved.zenFallMs)
+        assertEquals(saved, GameEngine(saved.rules, restored = saved).capture())
+
+        val zen = MatchSave.decode(GameEngine(GameConfig.author(), zenFallMs = 500).capture().encode())!!
+        assertEquals(GameMode.ZEN, zen.mode)
+        assertNull(zen.blitzSpeed)
+        val classic = MatchSave.decode(GameEngine(GameConfig.author()).capture().encode())!!
+        assertEquals(GameMode.FREE, classic.mode)
+        assertNull(classic.blitzSpeed)
     }
 
     @Test

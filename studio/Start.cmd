@@ -1,0 +1,21 @@
+@echo off
+setlocal
+cd /d "%~dp0.."
+set "PY=build\dv\env\Scripts\python.exe"
+if not exist "%PY%" py -3.14 -m venv build\dv\env
+if errorlevel 1 goto fail
+"%PY%" -c "import numpy, soundfile, fastapi, uvicorn" 2>nul
+if errorlevel 1 "%PY%" -m pip install -r studio\requirements.txt
+if errorlevel 1 goto fail
+"%PY%" -c "import urllib.request; assert b'Digital Void Studio' in urllib.request.urlopen('http://127.0.0.1:8734/',timeout=2).read()" 2>nul
+if not errorlevel 1 (
+  start "" "http://127.0.0.1:8734/"
+  exit /b
+)
+set "VOID_HEADLESS="
+"%PY%" studio\server.py
+if not errorlevel 1 exit /b
+:fail
+echo Check Python 3.14 and the dependencies in studio\requirements.txt
+pause
+exit /b 1

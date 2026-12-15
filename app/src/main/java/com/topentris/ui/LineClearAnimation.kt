@@ -35,6 +35,9 @@ internal class LineClearAnimation(clearedRows: List<ClearedRow>, prikolMode: Boo
         }
     }
 
+    fun visibleTop(elapsed: Long): Int? =
+        if (elapsed < CLEAR_DURATION_NS) visibleRows.minOfOrNull { it.y } else null
+
     fun sourceDistance(destination: Int): Int = sourceDistances[destination]
 
     fun remainingFall(elapsed: Long): Float {
@@ -56,6 +59,7 @@ internal class LineClearAnimation(clearedRows: List<ClearedRow>, prikolMode: Boo
         for (row in visibleRows) {
             val start = origin + Offset(0f, row.y * cell)
             when (visuals.style) {
+                VisualStyle.DIGITAL_VOID -> whiteClear(row, start, cell, progress, visuals)
                 VisualStyle.SIMPLE -> squeeze(row, start, cell, progress, visuals)
                 VisualStyle.NEON -> pulse(row, start, cell, progress, visuals, tiles)
                 VisualStyle.LCD -> invert(start, cell, progress, visuals)

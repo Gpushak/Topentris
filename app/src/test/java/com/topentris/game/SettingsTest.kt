@@ -6,6 +6,14 @@ import org.junit.Test
 
 class SettingsTest {
     @Test
+    fun newInstallStartsWithDigitalVoidAndTechno() {
+        val settings = Settings()
+        assertEquals(VisualStyle.DIGITAL_VOID, settings.visualStyle)
+        assertEquals(MusicSet.TECHNO, settings.musicSet)
+        assertEquals(true, settings.music)
+    }
+
+    @Test
     fun revertingARuleRestoresEveryBuiltInPreset() {
         for (preset in Preset.builtIns) {
             val original = GameConfig.of(preset)

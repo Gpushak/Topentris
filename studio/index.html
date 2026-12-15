@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Digital Void Studio</title>
+    <link rel="stylesheet" href="/files/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><i></i> DIGITAL VOID <em>STUDIO</em></div>
+      <select id="song" aria-label="Композиция"></select
+      ><button id="analyze">Анализ</button> <span class="grow"></span
+      ><button id="undo" title="Ctrl+Z">↶</button
+      ><button id="redo" title="Ctrl+Y">↷</button>
+      <button id="save">Сохранить</button
+      ><button id="export" class="primary">Экспорт в проект</button>
+    </header>
+    <main>
+      <aside>
+        <h2>Постановка</h2>
+        <div id="info"></div>
+        <h3>Сцены</h3>
+        <div id="scenes"></div>
+        <h3>Устройство</h3>
+        <div class="flex">
+          <select id="device" aria-label="Устройство"></select
+          ><button id="refresh" title="Обновить список">⟳</button>
+        </div>
+        <select id="package" aria-label="Приложение">
+          <option value="com.topentris.preview">Digital Void Preview</option>
+          <option value="com.topentris">Topentris · debug</option>
+        </select>
+        <div class="flex">
+          <button id="usb">На устройство</button
+          ><button
+            id="reset"
+            title="Вернуть встроенный сценарий для текущего трека"
+          >
+            Сброс
+          </button>
+        </div>
+      </aside>
+      <section class="stage">
+        <canvas id="sky"></canvas><canvas id="field"></canvas
+        ><span id="stageName"></span><button id="format">9 × 19,5</button
+        ><button id="overlay">Стакан ✓</button>
+      </section>
+      <aside class="inspector">
+        <h2>Инспектор</h2>
+        <label>Дорожка<select id="lane"></select></label>
+        <div class="flex">
+          <button id="prev">‹</button><button id="add">＋ Ключ</button
+          ><button id="next">›</button>
+        </div>
+        <fieldset id="details">
+          <label
+            >Время, мс<input type="number" min="0" step="1" id="time"
+          /></label>
+          <label
+            >Значение<input
+              type="number"
+              min="0"
+              max="1"
+              step="0.01"
+              id="amount" /><select id="kind"></select
+          ></label>
+          <label
+            >Переход к следующему<select id="curve">
+              <option value="linear">Линейный</option>
+              <option value="smooth">Плавный</option>
+              <option value="in">Разгон</option>
+              <option value="out">Торможение</option>
+              <option value="hold">Ступень</option>
+            </select></label
+          >
+          <canvas id="graph" width="420" height="92"></canvas>
+        </fieldset>
+        <div class="flex">
+          <button id="copy">Копия</button><button id="paste">Вставить</button
+          ><button id="remove">Удалить</button>
+        </div>
+        <button id="original">Вернуть авторазметку</button>
+      </aside>
+    </main>
+    <section class="transport">
+      <button id="home">⏮</button><button id="play" class="primary">▶</button>
+      <output id="clock">00:00.000</output><span id="length"></span>
+      <button id="left">[ Начало</button><button id="loop">Повтор</button
+      ><button id="right">Конец ]</button> <span id="range"></span
+      ><span class="grow"></span
+      ><label
+        >Масштаб <input id="zoom" type="range" min="1" max="60" value="6"
+      /></label>
+    </section>
+    <section id="timeline">
+      <canvas id="ruler"></canvas>
+      <div id="scroll"><canvas id="tracks"></canvas></div>
+    </section>
+    <footer>
+      <span id="status" role="status">Подготовка...</span
+      ><span
+        >Пробел · воспроизведение　 /　 Колесо + Shift · прокрутка времени</span
+      >
+    </footer>
+    <audio id="audio" preload="auto"></audio>
+    <script type="module" src="/files/studio.js"></script>
+  </body>
+</html>

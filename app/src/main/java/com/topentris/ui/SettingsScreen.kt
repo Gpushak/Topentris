@@ -34,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.topentris.audio.Soundtrack
+import com.topentris.game.BlitzSpeed
+import com.topentris.game.DropSensitivity
 import com.topentris.game.GameMode
 import com.topentris.game.Generator
 import com.topentris.game.MusicSet
@@ -49,6 +52,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: Settings,
+    soundtrack: Soundtrack,
     edit: ((Settings) -> Settings) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -57,7 +61,7 @@ fun SettingsScreen(
         Fold("Звук") {
             ToggleRow(
                 label = "Музыка",
-                hint = "Саундтрек в меню и во время партии. На паузе и когда игра свёрнута — тихо.",
+                hint = "На паузе партии музыку можно включить в плеере.",
                 checked = settings.music,
             ) { value ->
                 edit { it.copy(music = value) }
@@ -78,6 +82,7 @@ fun SettingsScreen(
             ) { value ->
                 edit { it.copy(musicVolume = value) }
             }
+            MusicPlayer(soundtrack)
             if (settings.prikolMode) {
                 SliderRow(
                     title = "Громкость эффектов и видео",
@@ -107,7 +112,11 @@ fun SettingsScreen(
             ) {
                 VisualStyle.entries.forEach { style ->
                     ChoiceChip(style.title, settings.visualStyle == style, Modifier.fillMaxWidth()) {
-                        edit { it.copy(visualStyle = style) }
+                        edit {
+                            if (style == VisualStyle.DIGITAL_VOID && it.visualStyle != style)
+                                it.copy(visualStyle = style, musicSet = MusicSet.TECHNO, music = true)
+                            else it.copy(visualStyle = style)
+                        }
                     }
                 }
             }
@@ -122,10 +131,19 @@ fun SettingsScreen(
         Spacer(Modifier.height(18.dp))
         Fold("Управление") {
             Text(
-                "По полю ведите палец в сторону — фигура едет за ним, не прыгая под палец. Свайп вниз её не уводит вбок: чтобы зайти в нишу, сдвиньте палец в сторону. Резкий свайп вниз — жёсткий сброс.",
+                "Ведите палец вниз для мягкого спуска или вбок для смещения. Для жёсткого сброса сделайте отдельный быстрый свайп вниз и отпустите палец.",
                 color = visuals.muted,
                 fontSize = 13.sp,
             )
+            val range = DropSensitivity.range
+            SliderRow(
+                title = "Чувствительность жёсткого сброса",
+                valueLabel = "${settings.dropSensitivity} из ${range.last}",
+                hint = "Чем выше значение, тем короче и медленнее может быть свайп.",
+                value = settings.dropSensitivity,
+                range = range.first.toFloat()..range.last.toFloat(),
+                steps = range.last - range.first - 1,
+            ) { value -> edit { it.copy(dropSensitivity = value) } }
             ToggleRow(
                 label = "Кнопки снизу",
                 hint = "Стрелки, повороты и сброс. Пауза и запас, если он включён, остаются.",
@@ -163,6 +181,7 @@ fun RulesSettingsScreen(
     mode: GameMode,
     state: SettingsState,
     onZenFallMsChange: (Int) -> Unit,
+    onBlitzSpeedChange: (Int) -> Unit,
     edit: ((Settings) -> Settings) -> Unit,
     onSelectBuiltIn: (Preset) -> Unit,
     onSelectSaved: (String) -> Unit,
@@ -182,6 +201,18 @@ fun RulesSettingsScreen(
                 range = ZenTempo.MIN_MS.toFloat()..ZenTempo.MAX_MS.toFloat(),
                 steps = (ZenTempo.MAX_MS - ZenTempo.MIN_MS) / ZenTempo.STEP_MS - 1,
                 onChange = onZenFallMsChange,
+            )
+            Spacer(Modifier.height(18.dp))
+        }
+        if (mode == GameMode.BLITZ) {
+            SliderRow(
+                title = "Скорость",
+                valueLabel = formatBlitzSpeed(state.blitzSpeed),
+                hint = blitzSpeedHint(state.blitzSpeed),
+                value = state.blitzSpeed,
+                range = BlitzSpeed.MIN.toFloat()..BlitzSpeed.MAX.toFloat(),
+                steps = (BlitzSpeed.MAX - BlitzSpeed.MIN) / BlitzSpeed.STEP - 1,
+                onChange = onBlitzSpeedChange,
             )
             Spacer(Modifier.height(18.dp))
         }

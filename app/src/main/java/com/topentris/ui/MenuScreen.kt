@@ -3,6 +3,8 @@ package com.topentris.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
@@ -29,10 +31,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topentris.R
+import com.topentris.audio.Soundtrack
 import com.topentris.game.GameMode
 
 @Composable
 fun MenuScreen(
+    soundtrack: Soundtrack,
     onNewGame: () -> Unit,
     onContinue: (() -> Unit)?,
     onSettings: () -> Unit,
@@ -41,6 +45,7 @@ fun MenuScreen(
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -65,12 +70,15 @@ fun MenuScreen(
         Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
         Spacer(Modifier.height(12.dp))
         Plate(label = "Настройки", onClick = onSettings)
+        Spacer(Modifier.height(24.dp))
+        MusicPlayer(soundtrack)
     }
 }
 
 @Composable
 fun ModeSelectionScreen(
     onPlay: (GameMode) -> Unit,
+    onTraining: () -> Unit,
     onRules: (GameMode) -> Unit,
     onRecords: (GameMode) -> Unit,
     onBack: () -> Unit,
@@ -80,6 +88,7 @@ fun ModeSelectionScreen(
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -113,6 +122,8 @@ fun ModeSelectionScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+        Plate(label = "Тренировка", accent = true, centered = true, onClick = onTraining)
+        Spacer(Modifier.height(12.dp))
         Plate(label = "Назад", onClick = onBack)
     }
     if (showingSurvivalInfo) {
@@ -123,6 +134,7 @@ fun ModeSelectionScreen(
 internal val GameMode.title: String
     get() = when (this) {
         GameMode.FREE -> "Классический"
+        GameMode.BLITZ -> "Блиц"
         GameMode.ZEN -> "Дзен"
         GameMode.SURVIVAL -> "Выживание"
     }

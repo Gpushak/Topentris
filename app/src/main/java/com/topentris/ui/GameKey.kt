@@ -33,11 +33,13 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,6 +85,10 @@ internal fun GameKey(
                 contentDescription = kind.description
                 role = Role.Button
                 if (!enabled) disabled()
+                if (drop) onClick {
+                    downState.value()
+                    true
+                }
             }
             .drawWithCache {
                 val depth = if (enabled) 4.dp.toPx() else 2.dp.toPx()
@@ -125,23 +131,29 @@ internal fun GameKey(
                     )
                 }
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, kind) {
                 if (!enabled) return@pointerInput
                 var held: PointerId? = null
                 try {
                     awaitPointerEventScope {
                         while (true) {
                             for (change in awaitPointerEvent().changes) {
+                                val inside = change.position.x >= 0f && change.position.x < size.width &&
+                                    change.position.y >= 0f && change.position.y < size.height
                                 if (held == null && change.changedToDown()) {
                                     held = change.id
-                                    pressed = true
-                                    downState.value()
+                                    pressed = !drop || inside
+                                    if (!drop) downState.value()
                                     change.consume()
-                                } else if (change.id == held && !change.pressed) {
-                                    held = null
-                                    pressed = false
-                                    upState.value()
-                                    change.consume()
+                                } else if (change.id == held) {
+                                    if (drop && !inside) pressed = false
+                                    if (!change.pressed) {
+                                        if (drop && pressed && change.changedToUp()) downState.value()
+                                        held = null
+                                        pressed = false
+                                        upState.value()
+                                        change.consume()
+                                    }
                                 }
                             }
                         }

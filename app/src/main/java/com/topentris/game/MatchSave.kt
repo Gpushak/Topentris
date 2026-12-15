@@ -26,6 +26,7 @@ data class MatchSave(
     val grid: List<String>,
     val prikolMode: Boolean = false,
     val zenFallMs: Int? = null,
+    val blitzSpeed: Int? = null,
     val survival: SurvivalProgress? = null,
     val bagExtras: List<Piece> = emptyList(),
 ) {
@@ -33,6 +34,7 @@ data class MatchSave(
         get() = when {
             survival != null -> GameMode.SURVIVAL
             zenFallMs != null -> GameMode.ZEN
+            blitzSpeed != null -> GameMode.BLITZ
             else -> GameMode.FREE
         }
 
@@ -48,6 +50,7 @@ data class MatchSave(
             ).joinToString(",") + when (mode) {
                 GameMode.FREE -> ""
                 GameMode.ZEN -> ",$zenFallMs"
+                GameMode.BLITZ -> ",$blitzSpeed"
                 GameMode.SURVIVAL -> requireNotNull(survival).let {
                     ",,${it.elapsedMs},${it.waveAtMs},${it.waveRows},${it.cancelledRows},${bit(it.ranked)}"
                 }
@@ -113,6 +116,9 @@ data class MatchSave(
             val grid = lines.subList(index, lines.size).filter { it.isNotEmpty() }
             require(grid.size == ROWS + 8)
             require(grid.all { it.length == COLS })
+            val paceRaw = if (survival == null) stats.getOrNull(12)?.takeIf { it.isNotEmpty() } else null
+            val pace = paceRaw?.toIntOrNull()
+            require(paceRaw == null || pace != null && (ZenTempo.isValid(pace) || BlitzSpeed.isValid(pace)))
             return MatchSave(
                 rules = matchRules,
                 controls = if (legacySurvival) ControlConfig(vibration = controls.vibration) else controls,
@@ -135,8 +141,8 @@ data class MatchSave(
                 rerollPrevious = reroll,
                 grid = grid,
                 prikolMode = stats.getOrNull(11) == "1",
-                zenFallMs = stats.getOrNull(12)?.takeIf { it.isNotEmpty() }?.toInt()
-                    ?.also { require(ZenTempo.isValid(it)) },
+                zenFallMs = pace?.takeIf(ZenTempo::isValid),
+                blitzSpeed = pace?.takeIf(BlitzSpeed::isValid),
                 survival = survival,
                 bagExtras = bagExtras,
             )

@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.topentris.game.BlitzSpeed
 import com.topentris.game.ControlConfig
+import com.topentris.game.DropSensitivity
 import com.topentris.game.GameConfig
 import com.topentris.game.GameMode
 import com.topentris.game.GameplaySettings
@@ -38,11 +40,14 @@ data class Records(
     val byPreset: Map<Preset, List<Int>> = emptyMap(),
     val prikol: List<Int> = emptyList(),
     val zen: List<ZenRecord> = emptyList(),
+    val blitz: List<BlitzRecord> = emptyList(),
     val survival: List<SurvivalRecord> = emptyList(),
     val legacySurvival: List<Int> = emptyList(),
 )
 
 data class ZenRecord(val score: Int, val fallMs: Int)
+
+data class BlitzRecord(val score: Int, val speed: Int)
 
 data class SurvivalRecord(val elapsedMs: Long, val score: Int)
 
@@ -52,6 +57,7 @@ private val survivalRanking = compareByDescending<SurvivalRecord> { it.elapsedMs
 class SettingsRepository(private val context: Context) {
     val settings = settingsFor(GameMode.FREE)
     val zenSettings = settingsFor(GameMode.ZEN)
+    val blitzSettings = settingsFor(GameMode.BLITZ)
 
     private fun settingsFor(mode: GameMode): Flow<SettingsState> = context.store.data.map { prefs ->
         SettingsState(
@@ -59,6 +65,7 @@ class SettingsRepository(private val context: Context) {
             savedPresets = prefs.savedPresets(),
             preferredPresetName = prefs[preferredPresetKey(mode)],
             zenFallMs = prefs[Keys.zenFallMs]?.takeIf(ZenTempo::isValid) ?: ZenTempo.DEFAULT_MS,
+            blitzSpeed = prefs[Keys.blitzSpeed]?.takeIf(BlitzSpeed::isValid) ?: BlitzSpeed.DEFAULT,
         )
     }
     val records: Flow<Records> = context.store.data.map { prefs ->
@@ -66,6 +73,7 @@ class SettingsRepository(private val context: Context) {
             byPreset = Preset.entries.associateWith { prefs.scores(scoresKey(it)) },
             prikol = prefs.scores(Keys.prikolScores),
             zen = prefs.zenScores(),
+            blitz = prefs.blitzScores(),
             survival = prefs.survivalScores(),
             legacySurvival = prefs.scores(Keys.survivalScores),
         )
@@ -94,6 +102,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setZenFallMs(value: Int) {
         require(ZenTempo.isValid(value))
         context.store.edit { prefs -> prefs[Keys.zenFallMs] = value }
+    }
+
+    suspend fun setBlitzSpeed(value: Int) {
+        require(BlitzSpeed.isValid(value))
+        context.store.edit { prefs -> prefs[Keys.blitzSpeed] = value }
     }
 
     suspend fun selectBuiltIn(mode: GameMode, preset: Preset) {
@@ -127,7 +140,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun deletePreset(name: String) {
         context.store.edit { prefs ->
             prefs.writePresets(prefs.savedPresets().filterNot { it.name == name })
-            for (mode in listOf(GameMode.FREE, GameMode.ZEN)) {
+            for (mode in listOf(GameMode.FREE, GameMode.ZEN, GameMode.BLITZ)) {
                 val key = preferredPresetKey(mode)
                 if (prefs[key] == name) {
                     prefs.writeModeSettings(mode, prefs.toSettings(mode))
@@ -216,12 +229,40 @@ class SettingsRepository(private val context: Context) {
             }
         }.sortedByDescending { it.score }.take(5)
 
+    suspend fun submitBlitzScore(score: Int, speed: Int): Int? {
+        if (score <= 0) return null
+        require(BlitzSpeed.isValid(speed))
+        val record = BlitzRecord(score, speed)
+        var place: Int? = null
+        context.store.edit { prefs ->
+            val before = prefs.blitzScores()
+            val ranked = (before + record).withIndex()
+                .sortedByDescending { it.value.score }
+                .take(5)
+            place = ranked.indexOfFirst { it.index == before.size }.takeIf { it >= 0 }?.plus(1)
+            prefs[Keys.blitzScores] = ranked.joinToString(",") { "${it.value.score}:${it.value.speed}" }
+        }
+        return place
+    }
+
+    private fun Preferences.blitzScores(): List<BlitzRecord> =
+        this[Keys.blitzScores].orEmpty().split(',').mapNotNull { entry ->
+            val score = entry.substringBefore(':').toIntOrNull()
+            val speed = entry.substringAfter(':', "").toIntOrNull()
+            if (score != null && score > 0 && speed != null && BlitzSpeed.isValid(speed)) {
+                BlitzRecord(score, speed)
+            } else {
+                null
+            }
+        }.sortedByDescending { it.score }.take(5)
+
     private fun preferredPresetKey(mode: GameMode) =
         modePresetKeys(mode)?.preferredPreset ?: Keys.preferredPreset
 
     private fun modePresetKeys(mode: GameMode) = when (mode) {
         GameMode.FREE, GameMode.SURVIVAL -> null
         GameMode.ZEN -> Keys.zenPreset
+        GameMode.BLITZ -> Keys.blitzPreset
     }
 
     private fun Preferences.toSettings(mode: GameMode = GameMode.FREE): Settings {
@@ -296,14 +337,15 @@ class SettingsRepository(private val context: Context) {
             controls = controls,
             music = this[Keys.music] ?: true,
             musicVolume = musicVolume,
-            musicSet = enumOr(this[Keys.musicSet], MusicSet.CLASSIC),
+            musicSet = enumOr(this[Keys.musicSet], MusicSet.TECHNO),
             sfxVolume = sfxVolume,
             scorePopups = this[Keys.scorePopups] ?: true,
             splitRotate = this[Keys.splitRotate] ?: true,
             showButtons = this[Keys.showButtons] ?: true,
+            dropSensitivity = this[Keys.dropSensitivity]?.coerceIn(DropSensitivity.range) ?: DropSensitivity.DEFAULT,
             prikolMode = this[Keys.prikolMode] ?: false,
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
-            visualStyle = enumOr(this[Keys.visualStyle], VisualStyle.SIMPLE),
+            visualStyle = enumOr(this[Keys.visualStyle], VisualStyle.DIGITAL_VOID),
         )
     }
 
@@ -330,6 +372,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.scorePopups] = settings.scorePopups
         this[Keys.splitRotate] = settings.splitRotate
         this[Keys.showButtons] = settings.showButtons
+        this[Keys.dropSensitivity] = settings.dropSensitivity.coerceIn(DropSensitivity.range)
         this[Keys.prikolMode] = settings.prikolMode
         this[Keys.prikolSfxVolume] = settings.prikolSfxVolume.coerceIn(0, 200)
         this[Keys.visualStyle] = settings.visualStyle.name
@@ -411,6 +454,7 @@ class SettingsRepository(private val context: Context) {
         val scorePopups = booleanPreferencesKey("score_popups")
         val splitRotate = booleanPreferencesKey("split_rotate")
         val showButtons = booleanPreferencesKey("show_buttons")
+        val dropSensitivity = intPreferencesKey("drop_sensitivity")
         val prikolMode = booleanPreferencesKey("prikol_mode")
         val prikolSfxVolume = intPreferencesKey("prikol_sfx_volume")
         val visualStyle = stringPreferencesKey("visual_style")
@@ -420,6 +464,9 @@ class SettingsRepository(private val context: Context) {
         val zenPreset = ModePresetKeys("zen")
         val zenFallMs = intPreferencesKey("zen_fall_ms")
         val zenScores = stringPreferencesKey("scores_zen")
+        val blitzPreset = ModePresetKeys("blitz")
+        val blitzSpeed = intPreferencesKey("blitz_speed")
+        val blitzScores = stringPreferencesKey("scores_blitz")
         val survivalTimes = stringPreferencesKey("survival_times")
         val survivalScores = stringPreferencesKey("scores_survival")
         val savedMatch = stringPreferencesKey("saved_match")

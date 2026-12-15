@@ -7,6 +7,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,12 +89,15 @@ import com.topentris.data.SettingsRepository
 import com.topentris.game.COLS
 import com.topentris.game.Cell
 import com.topentris.game.ControlConfig
+import com.topentris.game.DropSensitivity
 import com.topentris.game.DasController
 import com.topentris.game.Feedback
 import com.topentris.game.FrameInput
 import com.topentris.game.GameConfig
 import com.topentris.game.GameEngine
-import com.topentris.game.GameMode
+import com.topentris.game.TrainingStage
+import com.topentris.game.TrainingCompletion
+import com.topentris.game.puzzle
 import com.topentris.game.SURVIVAL_FLASH_MS
 import com.topentris.game.SURVIVAL_RISE_MS
 import com.topentris.game.SurvivalProgress
@@ -114,8 +120,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 
 @Composable
-fun GameScreen(
-    mode: GameMode,
+internal fun GameScreen(
+    survival: Boolean,
     rules: GameConfig,
     controls: ControlConfig,
     sessionId: Int,
@@ -125,31 +131,52 @@ fun GameScreen(
     scorePopups: Boolean,
     splitRotate: Boolean,
     showButtons: Boolean,
+    dropSensitivity: Int,
     prikolMode: Boolean,
     prikolVolume: Float,
     resume: MatchSave?,
     zenFallMs: Int?,
+    blitzSpeed: Int?,
+    training: TrainingStage?,
     onExit: () -> Unit,
     onRestart: () -> Unit,
+    onTrainingSuccess: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
+    val world = LocalWorld.current
+    val voidFeedback = remember(sessionId, world) { world?.let { VoidFeedback() } }
+    val dust = remember(sessionId) { androidx.compose.runtime.mutableStateListOf<VoidDust>() }
     val tiles = neonTiles(visuals)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val puzzle = remember(sessionId) { training?.puzzle() }
     val engine = remember(sessionId) {
         GameEngine(
             rules,
             restored = resume,
             zenFallMs = zenFallMs,
-            survival = mode == GameMode.SURVIVAL,
+            blitzSpeed = blitzSpeed,
+            survival = survival,
+            training = puzzle,
         )
     }
     val live = remember(sessionId) { LiveInput() }
     val das = remember(sessionId) { DasController() }
     var snap by remember(sessionId) { mutableStateOf(engine.snapshot()) }
+    var solutionIndex by remember(sessionId) { mutableStateOf<Int?>(null) }
+    val showingSolution = solutionIndex != null
+    val solution = remember(puzzle, showingSolution) {
+        if (showingSolution) puzzle?.solution(rules).orEmpty() else emptyList()
+    }
+    val solutionFrame = solutionIndex?.let { solution[it] }
+    val displayed = solutionFrame?.snapshot ?: snap
     var resumeSeconds by remember(sessionId) { mutableStateOf<Int?>(null) }
     val countingDown = resumeSeconds != null
     val playing = snap.state == PlayState.PLAYING
+    DisposableEffect(world, playing, showingSolution) {
+        world?.playing = playing && !showingSolution
+        onDispose { world?.playing = false }
+    }
     var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
     var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
     var survivalRiseElapsedMs by remember(sessionId) { mutableDoubleStateOf(SURVIVAL_FLASH_MS) }
@@ -185,6 +212,7 @@ fun GameScreen(
     SideEffect { prikolEffects?.setVolume(prikolVolume) }
 
     suspend fun storeMatch() {
+        if (training != null) return
         if (engine.playState == PlayState.GAME_OVER) repository.clearMatch()
         else repository.saveMatch(engine.capture(controls).copy(prikolMode = prikolMode))
     }
@@ -203,6 +231,10 @@ fun GameScreen(
     }
     fun showScoreGain(next: GameSnapshot, now: Long) {
         if (!popupsEnabled.value || next.popupPoints <= 0) return
+        if (voidFeedback != null) {
+            voidFeedback.award(next.popupPoints)
+            return
+        }
         clock = now
         floaters = floaters + ScoreFloater(
             points = next.popupPoints,
@@ -272,6 +304,11 @@ fun GameScreen(
                 if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
                     survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
                 }
+                voidFeedback?.advance(elapsed / 1_000_000f)
+                if (dust.isNotEmpty()) {
+                    for (cloud in dust) cloud.elapsed += elapsed
+                    dust.removeAll { it.elapsed > 3_160_000_000L }
+                }
                 if (lineClear != null) {
                     live.discardActions()
                     if (engine.playState == PlayState.PLAYING) prikolEffects?.advance(dt)
@@ -286,6 +323,9 @@ fun GameScreen(
                 }
                 val cfg = controlsState.value
                 val next = engine.frame(dt, live.consume(das, dt, cfg), cfg.softDropMs.toDouble())
+                if (Feedback.LOCK in next.feedback || next.holdUsed && !snap.holdUsed) {
+                    board.pieceVersion++
+                }
                 if (cfg.vibration && next.feedback.isNotEmpty()) vibrate(context)
                 if (Feedback.LOCK in next.feedback) {
                     if (prikolEffects == null) effects.playLock(next.clearedLines)
@@ -293,6 +333,11 @@ fun GameScreen(
                 }
                 if (next.state == PlayState.PLAYING) prikolEffects?.advance(dt)
                 val waveRaised = next.survivalRise != snap.survivalRise
+                if (world != null && (waveRaised || Feedback.LOCK in next.feedback)) {
+                    world.impact = if (next.clearedLines > 0) 1f else .42f
+                    dust.lastOrNull()?.settling = false
+                    voidFeedback?.land(if (waveRaised) emptyList() else engine.lastPlacement, next.clearedLines > 0)
+                }
                 if (waveRaised) {
                     survivalRiseElapsedMs = 0.0
                     effects.playSurvivalRise()
@@ -303,6 +348,7 @@ fun GameScreen(
                 }
                 if (next.clearedRowContents.isNotEmpty() && !waveRaised) {
                     lineClear = LineClearAnimation(next.clearedRowContents, prikolMode)
+                    if (world != null) dust.add(VoidDust(checkNotNull(lineClear), next.clearedRowContents))
                     lineClearElapsed = 0L
                     live.discardActions()
                     das.reset()
@@ -333,7 +379,7 @@ fun GameScreen(
     }
 
     LaunchedEffect(gameOver, sessionId) {
-        if (gameOver && !scoreSent) {
+        if (training == null && gameOver && !scoreSent) {
             scoreSent = true
             prikolEffects?.playLoss()
             val finalSnapshot = engine.snapshot()
@@ -345,9 +391,18 @@ fun GameScreen(
                     null
                 }
                 zenFallMs != null -> repository.submitZenScore(finalSnapshot.score, zenFallMs)
+                blitzSpeed != null -> repository.submitBlitzScore(finalSnapshot.score, blitzSpeed)
                 else -> repository.submitScore(rules.preset, finalSnapshot.score, prikolMode)
             }
             repository.clearMatch()
+        }
+    }
+
+    val trainingFinished = training != null && snap.state == PlayState.GAME_OVER
+    LaunchedEffect(engine, trainingFinished, foreground) {
+        if (trainingFinished && engine.trainingWon && foreground) {
+            delay(700)
+            onTrainingSuccess()
         }
     }
 
@@ -359,7 +414,9 @@ fun GameScreen(
     }
 
     BackHandler {
-        if (snap.state == PlayState.PLAYING || resumeSeconds != null) {
+        if (showingSolution) {
+            solutionIndex = null
+        } else if (snap.state == PlayState.PLAYING || resumeSeconds != null) {
             pauseMatch()
             persist()
         } else {
@@ -369,9 +426,29 @@ fun GameScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            if (training != null && puzzle != null) {
+                Text(
+                    "${training.kind.title} · круг ${training.round} · ${training.task}/${TrainingStage.TASKS_PER_ROUND}",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = visuals.text,
+                    fontSize = 14.sp,
+                )
+                val goal = if (puzzle.completion == TrainingCompletion.FOUR_LINES) {
+                    "Собери колодец и очисти 4 линии фигурой I"
+                } else {
+                    val prefix = if (showingSolution) "Цель · " else "Цель ${engine.trainingProgress}/${puzzle.steps.size} · "
+                    prefix + puzzle.steps.joinToString(" → ") { it.label.removePrefix("T-Spin ") }
+                }
+                Text(
+                    goal,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    color = visuals.muted,
+                    fontSize = 12.sp,
+                )
+            }
             ConsoleFrame(Modifier.weight(1f).fillMaxWidth(), visuals) {
                 InfoBar(
-                    snap,
+                    displayed,
                     holdEnabled = rules.hold,
                     tiles = tiles,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -385,19 +462,21 @@ fun GameScreen(
                     Canvas(
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(sessionId, fieldInputEnabled) {
-                                if (fieldInputEnabled) watchField(live, board)
+                            .pointerInput(sessionId, fieldInputEnabled, dropSensitivity) {
+                                if (fieldInputEnabled) watchField(live, board, dropSensitivity)
                             }
                             .survivalIndicatorSemantics(snap.survival),
                     ) {
                         val clear = lineClear
                         drawField(
-                            snap, prikolMode, visuals, tiles, clear,
+                            displayed, prikolMode, visuals, tiles, clear,
                             if (clear == null) 0L else lineClearElapsed,
-                            survivalRiseElapsedMs,
+                            survivalRiseElapsedMs, world?.frame,
+                            if (showingSolution) emptyList() else dust,
+                            if (showingSolution) null else voidFeedback, scorePopups,
                         )
                     }
-                    if (visuals.lcd && scorePopups) {
+                    if (!showingSolution && visuals.lcd && scorePopups) {
                         floaters.lastOrNull()?.let { gain ->
                             val points = "+${formatScore(gain.points)}"
                             val shape = RoundedCornerShape(4.dp)
@@ -416,21 +495,54 @@ fun GameScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                    } else if (!visuals.lcd) {
+                    } else if (!showingSolution && !visuals.lcd && voidFeedback == null) {
                         ScoreFloaters(floaters, clock, snap.survival != null, Modifier.fillMaxSize())
                     }
                 }
             }
-            ControlPad(
-                input = live,
-                hardEnabled = rules.hardDrop,
-                holdEnabled = rules.hold,
-                showButtons = showButtons,
-                onPause = {
-                    pauseMatch()
-                    persist()
-                },
-            )
+            if (trainingFinished) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (engine.trainingWon) {
+                        Text("Задание выполнено", color = visuals.text)
+                    } else if (solutionFrame != null) {
+                        val step = requireNotNull(solutionIndex)
+                        Text("Решение · ${step + 1}/${solution.size}", color = visuals.muted, fontSize = 12.sp)
+                        Text(solutionFrame.label, color = visuals.text)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (step > 0) {
+                                Plate("Шаг назад", Modifier.weight(1f)) { solutionIndex = step - 1 }
+                            }
+                            if (step < solution.lastIndex) {
+                                Plate("Шаг вперёд", Modifier.weight(1f), accent = true) { solutionIndex = step + 1 }
+                            } else {
+                                Plate("Повторить", Modifier.weight(1f), accent = true, onClick = onRestart)
+                            }
+                        }
+                        Plate("Закрыть решение") { solutionIndex = null }
+                    } else {
+                        Text("Задание не выполнено", color = visuals.text)
+                        Plate("Посмотреть решение", accent = true) { solutionIndex = 0 }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Plate("Повторить", Modifier.weight(1f), onClick = onRestart)
+                            Plate("К заданиям", Modifier.weight(1f), onClick = { leave() })
+                        }
+                    }
+                }
+            } else {
+                ControlPad(
+                    input = live,
+                    hardEnabled = rules.hardDrop,
+                    holdEnabled = rules.hold,
+                    showButtons = showButtons,
+                    onPause = {
+                        pauseMatch()
+                        persist()
+                    },
+                )
+            }
         }
         if (prikolMode && snap.state != PlayState.GAME_OVER) {
             key(sessionId) {
@@ -443,10 +555,11 @@ fun GameScreen(
         } else if (snap.state == PlayState.PAUSED) {
             Overlay(title = "Пауза", detail = "Партия на паузе") {
                 Plate(label = "Продолжить", accent = true, onClick = { resumeSeconds = 3 })
-                Plate(label = "Заново", onClick = onRestart)
-                Plate(label = "В меню", onClick = { leave() })
+                Plate(label = if (training == null) "Заново" else "Повторить", onClick = onRestart)
+                Plate(label = if (training == null) "В меню" else "К заданиям", onClick = { leave() })
+                MusicPlayer(soundtrack)
             }
-        } else if (snap.state == PlayState.GAME_OVER) {
+        } else if (training == null && snap.state == PlayState.GAME_OVER) {
             val place = recordPlace
             val detail = buildString {
                 append("Счёт ")
@@ -473,7 +586,7 @@ fun GameScreen(
 
 @Composable
 private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composable ColumnScope.() -> Unit) {
-    if (visuals.simple) {
+    if (visuals.simple || visuals.digital) {
         Column(modifier, content = content)
         return
     }
@@ -767,6 +880,7 @@ private fun Overlay(
             Modifier
                 .padding(horizontal = 28.dp)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .background(visuals.panel, RoundedCornerShape(if (visuals.simple) 16.dp else visuals.plateRadius))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -803,6 +917,10 @@ private fun DrawScope.drawField(
     lineClear: LineClearAnimation?,
     elapsed: Long,
     survivalRiseElapsedMs: Double,
+    frame: VoidFrame?,
+    dust: List<VoidDust>,
+    voidFeedback: VoidFeedback?,
+    scorePopups: Boolean,
 ) {
     val metrics = fieldMetrics(size.width, size.height, snap.survival != null)
     if (metrics.cell <= 1f) return
@@ -827,7 +945,10 @@ private fun DrawScope.drawField(
         val y = metrics.top + row * metrics.cell
         drawLine(grid, Offset(metrics.left, y), Offset(metrics.left + metrics.cell * COLS, y), strokeWidth = 1f)
     }
-    if (!visuals.simple) {
+    if (visuals.digital) {
+        voidEdge(origin, dimensions, frame)
+        for (cloud in dust) cloud.draw(this, origin, metrics.cell)
+    } else if (!visuals.simple) {
         val stroke = if (visuals.lcd) 1.5.dp.toPx() else 1.dp.toPx()
         val inset = stroke / 2f
         drawRoundRect(
@@ -845,7 +966,8 @@ private fun DrawScope.drawField(
             paint(metrics, cell, falling, visuals, tiles, ghost = true)
         }
     }
-    val remainingFall = lineClear?.remainingFall(elapsed) ?: 0f
+    val motion = dust.lastOrNull()
+    val remainingFall = motion?.remaining() ?: lineClear?.remainingFall(elapsed) ?: 0f
     val rise = snap.survivalRise
     val riseOffset = if (rise != null && animateSurvival && survivalRiseElapsedMs < SURVIVAL_RISE_MS) {
         val remaining = (1.0 - survivalRiseElapsedMs / SURVIVAL_RISE_MS).toFloat()
@@ -854,20 +976,28 @@ private fun DrawScope.drawField(
         0f
     }
     clipRect(origin.x, origin.y, origin.x + dimensions.width, origin.y + dimensions.height) {
+        var stackTop = dimensions.height + origin.y
         for (y in 0 until ROWS) {
-            val rowOffset = (lineClear?.sourceDistance(y) ?: 0) * remainingFall
+            val rowOffset = ((motion?.clear ?: lineClear)?.sourceDistance(y) ?: 0) * remainingFall
             val top = origin.y + (y - rowOffset) * metrics.cell + riseOffset
             for (x in 0 until COLS) {
                 val type = snap.cellAt(x, y) ?: continue
-                block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles)
+                stackTop = minOf(stackTop, top)
+                block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles, beat = frame?.blocks ?: 0f)
             }
         }
         lineClear?.draw(this, elapsed, origin, metrics.cell, visuals, tiles)
+        voidFeedback?.drawLanding(this, origin, metrics.cell, riseOffset)
+        if (scorePopups && voidFeedback != null) {
+            val clearTop = lineClear?.visibleTop(elapsed) ?: ROWS
+            val freeRows = minOf((stackTop - origin.y) / metrics.cell, clearTop.toFloat())
+            voidFeedback.drawGains(this, origin, metrics.cell, frame?.data?.get(8) ?: 0f, freeRows)
+        }
     }
     if (falling != null) {
         for (cell in snap.active) {
             if (cell.y !in 0 until ROWS) continue
-            paint(metrics, cell, falling, visuals, tiles, active = true)
+            paint(metrics, cell, falling, visuals, tiles, active = true, beat = frame?.blocks ?: 0f)
         }
     }
     if (playing) {
@@ -914,10 +1044,11 @@ private fun DrawScope.paint(
     tiles: ImageBitmap?,
     ghost: Boolean = false,
     active: Boolean = false,
+    beat: Float = 0f,
 ) {
     block(
         metrics.left + cell.x * metrics.cell, metrics.top + cell.y * metrics.cell,
-        metrics.cell, piece, visuals, tiles, ghost, active,
+        metrics.cell, piece, visuals, tiles, ghost, active, beat = beat,
     )
 }
 
@@ -931,9 +1062,11 @@ internal fun DrawScope.block(
     ghost: Boolean = false,
     active: Boolean = false,
     opacity: Float = 1f,
+    beat: Float = 0f,
 ) {
     if (cell <= 1f) return
     val color = visuals.piece(piece).copy(alpha = opacity)
+    if (visuals.digital) return voidTile(x, y, cell, color, ghost, beat)
     val gap = (cell * 0.08f).coerceAtLeast(1f)
     val side = cell - gap
     val origin = Offset(x + gap / 2f, y + gap / 2f)
@@ -1104,20 +1237,41 @@ internal fun softDropCells(downPx: Float, cellPx: Float): Int {
     return (downPx / cellPx).toInt()
 }
 
-/**
- * A hard drop is a quick downward flick, not a slow drag you can still steer sideways.
- * [instantDownPx] is the latest sample, so a late flick still counts.
- */
-internal fun shouldHardFlick(
-    totalDownPx: Float,
-    instantDownPx: Float,
-    instantDtMs: Long,
-    cellPx: Float,
-): Boolean {
-    if (cellPx <= 0f || instantDtMs <= 0L) return false
-    if (totalDownPx < cellPx * 1.1f) return false
-    if (instantDownPx < cellPx * 0.45f) return false
-    return instantDownPx / instantDtMs.toFloat() >= cellPx / 80f
+/** Once a drag starts slowly or sideways, only a new touch can trigger a hard drop. */
+internal class DownwardFlick(
+    private val cellPx: Float,
+    private val startMs: Long,
+    sensitivity: Int = DropSensitivity.DEFAULT,
+) {
+    private val level = sensitivity.coerceIn(DropSensitivity.range)
+    private val minDistance = cellPx * (1.2f - 0.06f * level)
+    private val minSpeed = cellPx / (55f + 7f * level)
+    private var farthestDown = 0f
+    private var lastAdvancePx = 0f
+    private var lastAdvanceMs = startMs
+    private var offCourse = false
+
+    fun sample(dx: Float, dy: Float, timeMs: Long) {
+        if (offCourse) return
+        val elapsed = timeMs - startMs
+        if (abs(dx) > cellPx * 0.25f && abs(dx) > dy) offCourse = true
+        if (farthestDown - dy > cellPx * 0.35f) offCourse = true
+        if (elapsed >= 45L && dy < minSpeed * elapsed) offCourse = true
+        if (lastAdvancePx > 0f && timeMs - lastAdvanceMs > 55L) offCourse = true
+        farthestDown = maxOf(farthestDown, dy)
+        if (dy - lastAdvancePx >= cellPx * 0.15f) {
+            lastAdvancePx = dy
+            lastAdvanceMs = timeMs
+        }
+    }
+
+    fun released(dx: Float, dy: Float, timeMs: Long): Boolean {
+        if (cellPx <= 0f) return false
+        sample(dx, dy, timeMs)
+        val elapsed = timeMs - startMs
+        return !offCourse && elapsed in 1L..150L && timeMs - lastAdvanceMs <= 45L &&
+            dy >= minDistance && dy >= minSpeed * elapsed && dy >= abs(dx) * 1.5f
+    }
 }
 
 /** A short tap on the right half turns clockwise. The left half turns the other way when [split] is on. */
@@ -1132,7 +1286,9 @@ private fun pieceCenter(snap: GameSnapshot): Int {
     return (cells.minOf { it.x } + cells.maxOf { it.x }) / 2
 }
 
-private class BoardRef(var rules: GameConfig, var snap: GameSnapshot, var splitRotate: Boolean)
+private class BoardRef(var rules: GameConfig, var snap: GameSnapshot, var splitRotate: Boolean) {
+    var pieceVersion = 0L
+}
 
 private class LiveInput {
     var left = false
@@ -1217,30 +1373,26 @@ private class LiveInput {
     }
 }
 
-private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardRef) {
+private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardRef, dropSensitivity: Int) {
     val slop = viewConfiguration.touchSlop
     val swipe = slop * 3f
     awaitPointerEventScope {
         var pointer: PointerId? = null
         var start = Offset.Zero
+        var gestureStart = Offset.Zero
+        var gesturePieceVersion = 0L
+        var flick: DownwardFlick? = null
         var steered = false
-        var flung = false
         var anchorColumn = 0
         var anchorType: Piece? = null
         var lastX = 0f
         var lastY = 0f
-        var lastMillis = 0L
         var aiming = false
         var sideways = SidewaysIntent(1f)
-        fun release(rotateIfTap: Boolean) {
-            if (rotateIfTap && !steered && !flung) {
-                val metrics = fieldMetrics(size.width.toFloat(), size.height.toFloat(), board.snap.survival != null)
-                val mid = metrics.left + metrics.cell * COLS / 2f
-                if (tapIsClockwise(start.x, mid, board.splitRotate)) input.cw = true else input.ccw = true
-            }
+        fun release() {
             pointer = null
             steered = false
-            flung = false
+            flick = null
             aiming = false
             anchorType = null
             sideways.reset()
@@ -1260,11 +1412,12 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     if (!inside) return@forEach
                     pointer = change.id
                     start = change.position
+                    gestureStart = start
+                    gesturePieceVersion = board.pieceVersion
+                    flick = DownwardFlick(metrics.cell, change.uptimeMillis, dropSensitivity)
                     lastX = change.position.x
                     lastY = change.position.y
-                    lastMillis = change.uptimeMillis
                     steered = false
-                    flung = false
                     aiming = false
                     sideways = SidewaysIntent((metrics.cell * 0.45f).coerceAtLeast(1f))
                     anchorColumn = pieceCenter(board.snap)
@@ -1275,24 +1428,30 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     return@forEach
                 }
                 if (change.id != pointer) return@forEach
+                if (event.changes.any { it.id != pointer && it.pressed }) flick = null
+                val gestureTravel = change.position - gestureStart
                 if (!change.pressed) {
-                    release(rotateIfTap = true)
+                    if (change.changedToUp() && gesturePieceVersion == board.pieceVersion) {
+                        if (board.rules.hardDrop && gestureTravel.y >= slop &&
+                            flick?.released(gestureTravel.x, gestureTravel.y, change.uptimeMillis) == true
+                        ) {
+                            input.hard = true
+                        } else if (!steered && gestureTravel.getDistance() < slop) {
+                            val mid = metrics.left + metrics.cell * COLS / 2f
+                            if (tapIsClockwise(start.x, mid, board.splitRotate)) input.cw = true else input.ccw = true
+                        }
+                    }
+                    release()
                     change.consume()
                     return@forEach
                 }
-                if (flung) {
-                    change.consume()
-                    return@forEach
-                }
+                flick?.sample(gestureTravel.x, gestureTravel.y, change.uptimeMillis)
                 val dx = change.position.x - start.x
                 val dy = change.position.y - start.y
-                val instantDt = (change.uptimeMillis - lastMillis).coerceAtLeast(1L)
-                val instantDown = change.position.y - lastY
                 val instantDx = change.position.x - lastX
                 val instantDy = change.position.y - lastY
                 lastX = change.position.x
                 lastY = change.position.y
-                lastMillis = change.uptimeMillis
                 if (!steered && abs(dx) < slop && abs(dy) < slop) {
                     change.consume()
                     return@forEach
@@ -1326,19 +1485,8 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                 }
                 val aimed = committedSideTravel(sideways.travel, travelX, travelY, metrics.cell)
                 input.drag = relativeDragColumn(anchorColumn, aimed, metrics.cell)
-                val flick = board.rules.hardDrop && shouldHardFlick(
-                    totalDownPx = (change.position.y - start.y).coerceAtLeast(0f),
-                    instantDownPx = instantDown,
-                    instantDtMs = instantDt,
-                    cellPx = metrics.cell,
-                )
-                if (flick) {
-                    flung = true
-                    input.hard = true
-                    input.resetGestureDrop()
-                } else {
-                    input.followDrop(softDropCells((change.position.y - start.y).coerceAtLeast(0f), metrics.cell))
-                }
+                if (input.drag != anchorColumn) flick = null
+                input.followDrop(softDropCells(travelY, metrics.cell))
                 change.consume()
             }
         }

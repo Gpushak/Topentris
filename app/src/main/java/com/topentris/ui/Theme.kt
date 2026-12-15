@@ -19,6 +19,7 @@ import com.topentris.game.VisualStyle
 
 internal val VisualStyle.title: String
     get() = when (this) {
+        VisualStyle.DIGITAL_VOID -> "Digital Void"
         VisualStyle.SIMPLE -> "Простой"
         VisualStyle.NEON -> "Ночной неон"
         VisualStyle.LCD -> "Карманный ЖК"
@@ -47,8 +48,10 @@ internal class Visuals(
     val bezelInner: Color = edge,
 ) {
     val lcd = style == VisualStyle.LCD || style == VisualStyle.OLIVE_LCD
+    val digital = style == VisualStyle.DIGITAL_VOID
     val simple = style == VisualStyle.SIMPLE
     val plateRadius = when (style) {
+        VisualStyle.DIGITAL_VOID -> 8.dp
         VisualStyle.SIMPLE -> 12.dp
         VisualStyle.NEON -> 7.dp
         VisualStyle.LCD, VisualStyle.OLIVE_LCD -> 10.dp
@@ -56,6 +59,16 @@ internal class Visuals(
     val displayFont = if (lcd) FontFamily.Monospace else FontFamily.Default
 
     fun piece(type: Piece): Color = when (style) {
+        VisualStyle.DIGITAL_VOID -> when (type) {
+            Piece.I -> Color(0xFF38DFEF)
+            Piece.O -> Color(0xFFFFCA35)
+            Piece.T -> Color(0xFFB47AFF)
+            Piece.S -> Color(0xFF36E1AD)
+            Piece.Z -> Color(0xFFFF4C66)
+            Piece.J -> Color(0xFF448FFF)
+            Piece.L -> Color(0xFFFF8736)
+            Piece.GARBAGE -> Color(0xFF8E8E8E)
+        }
         VisualStyle.SIMPLE -> when (type) {
             Piece.I -> Color(0xFF3FCFDE)
             Piece.O -> Color(0xFFE6C14A)
@@ -111,6 +124,26 @@ private val Simple = Visuals(
     drop = Color(0xFF795022),
     dropText = Color(0xFFFFDEA2),
     scrim = Color(0xC0101218),
+)
+
+private val Digital = Visuals(
+    style = VisualStyle.DIGITAL_VOID,
+    background = Color.Black,
+    panel = Color(0xE0131313),
+    field = Color(0xB3000000),
+    grid = Color(0x2EFFFFFF),
+    accent = Color.White,
+    onAccent = Color.Black,
+    text = Color.White,
+    muted = Color(0xFFCCCCCC),
+    key = Color(0xEE101010),
+    keyPressed = Color(0xFF555555),
+    edge = Color(0xFF777777),
+    keyBase = Color.Black,
+    keyText = Color.White,
+    drop = Color(0xFFDDDDDD),
+    dropText = Color.Black,
+    scrim = Color(0xAB000000),
 )
 
 private val Neon = Visuals(
@@ -182,6 +215,7 @@ internal val LocalVisuals = staticCompositionLocalOf { Simple }
 internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit) {
     val visuals = when (style) {
         VisualStyle.SIMPLE -> Simple
+        VisualStyle.DIGITAL_VOID -> Digital
         VisualStyle.NEON -> Neon
         VisualStyle.LCD -> Lcd
         VisualStyle.OLIVE_LCD -> OliveLcd

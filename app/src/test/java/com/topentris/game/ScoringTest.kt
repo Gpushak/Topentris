@@ -77,6 +77,24 @@ class ScoringTest {
     }
 
     @Test
+    fun blitzDoublesHowFastTheLevelAndTheNextLineScoreRise() {
+        val engine = GameEngine(GameConfig.guideline(), blitzSpeed = 2)
+        repeat(4) { clearSingle(engine) }
+        assertEquals(1, engine.snapshot().level)
+
+        clearSingle(engine)
+        val leveled = engine.snapshot()
+        assertEquals(5, leveled.lines)
+        assertEquals(2, leveled.level)
+
+        clearSingle(engine)
+        val next = engine.snapshot()
+        assertEquals(6, next.lines)
+        assertEquals(2, next.level)
+        assertEquals(leveled.score + 200 + 50 * 5 * 2, next.score)
+    }
+
+    @Test
     fun zenKeepsTheSameFallIntervalAfterTheLevelIncreases() {
         val engine = GameEngine(GameConfig.author(), zenFallMs = 1000)
         repeat(10) { clearSingle(engine) }

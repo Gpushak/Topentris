@@ -6,16 +6,22 @@ import kotlin.math.pow
  * Pure rules. Time is supplied by the caller, so a 60 Hz frame and a unit test
  * drive the same path: input, then gravity and lock, then line clear and spawn.
  */
-class GameEngine(
+internal class GameEngine(
     val config: GameConfig,
     private val nextInt: (Int) -> Int = { bound -> kotlin.random.Random.nextInt(bound) },
     restored: MatchSave? = null,
     private val zenFallMs: Int? = restored?.zenFallMs,
+    private val blitzSpeed: Int? = restored?.blitzSpeed,
     survival: Boolean = restored?.mode == GameMode.SURVIVAL,
+    private val training: TrainingPuzzle? = null,
 ) {
     private val buffer = 8
     private val grid = Array(ROWS + buffer) { arrayOfNulls<Piece>(COLS) }
     private val queue = ArrayDeque<Piece>()
+    private val trainingPieces = training?.let { ArrayDeque(it.pieces) }
+    var trainingProgress = 0
+        private set
+    val trainingWon: Boolean get() = training != null && trainingProgress == training.steps.size
     private val randomizer: Randomizer = when (config.generator) {
         Generator.BAG -> BagRandomizer(pending = restored?.bag.orEmpty(), nextInt = nextInt)
         Generator.BAG_PLUS_X -> BagRandomizer.sevenPlusX(restored?.bag.orEmpty(), restored?.bagExtras, nextInt)
@@ -42,14 +48,18 @@ class GameEngine(
     private var landedThisFrame = false
     private var lockedThisAction = false
     private val feedback = linkedSetOf<Feedback>()
+    internal var lastPlacement: List<Cell> = emptyList()
+        private set
     private var clearedRowContents = emptyList<ClearedRow>()
     private var popupPoints = 0
     private var popupRow = ROWS / 2
     private var hardDropPoints = 0
 
     init {
+        require(blitzSpeed == null || BlitzSpeed.isValid(blitzSpeed))
+        require(zenFallMs == null || blitzSpeed == null)
         if (restored == null) {
-            repeat(config.queueSize) { queue.addLast(randomizer.next()) }
+            training?.filled?.forEach { cell -> grid[cell.y + buffer][cell.x] = Piece.GARBAGE }
             spawn(keepHoldUsed = false)
         } else {
             restore(restored)
@@ -92,6 +102,7 @@ class GameEngine(
             rerollPrevious = (randomizer as? RerollRandomizer)?.previousPiece(),
             grid = rows,
             zenFallMs = zenFallMs,
+            blitzSpeed = blitzSpeed,
             survival = survivalProgress,
         )
     }
@@ -128,6 +139,7 @@ class GameEngine(
 
     fun frame(dtMillis: Double, input: FrameInput = FrameInput(), softDropMs: Double = 50.0): GameSnapshot {
         feedback.clear()
+        lastPlacement = emptyList()
         clearedRowContents = emptyList()
         popupPoints = 0
         hardDropPoints = 0
@@ -476,7 +488,9 @@ class GameEngine(
         val piece = active ?: return
         if (state != PlayState.PLAYING) return
         val spin = isTSpin(piece)
-        for (cell in cellsOf(piece)) {
+        val placed = cellsOf(piece)
+        lastPlacement = placed
+        for (cell in placed) {
             if (cell.y in -buffer until ROWS && cell.x in 0 until COLS) {
                 grid[cell.y + buffer][cell.x] = piece.type
             }
@@ -498,7 +512,7 @@ class GameEngine(
                 gained += 50 * combo * scoringLevel
             }
             lines += cleared
-            level = config.startLevel + lines / 10
+            level = levelFor(lines)
         } else {
             combo = -1
         }
@@ -507,7 +521,7 @@ class GameEngine(
         popupRow = if (cleared > 0) {
             clearedRowContents.sumOf { it.y } / cleared
         } else {
-            val rows = cellsOf(piece).map { it.y }.filter { it in 0 until ROWS }
+            val rows = placed.map { it.y }.filter { it in 0 until ROWS }
             if (rows.isEmpty()) ROWS / 2 else rows.sum() / rows.size
         }
         feedback.add(Feedback.LOCK)
@@ -517,7 +531,22 @@ class GameEngine(
         lockMs = 0.0
         lockResets = 0
         active = null
-        spawn(keepHoldUsed = false)
+        when (training?.completion) {
+            TrainingCompletion.SEQUENCE -> {
+                if (training.steps.getOrNull(trainingProgress)?.matches(piece.type, spin, cleared) == true) {
+                    trainingProgress++
+                }
+            }
+            TrainingCompletion.FOUR_LINES -> {
+                if (piece.type == Piece.I && cleared == 4) trainingProgress = training.steps.size
+            }
+            null -> Unit
+        }
+        if (trainingWon) {
+            state = PlayState.GAME_OVER
+        } else {
+            spawn(keepHoldUsed = false)
+        }
     }
 
     private fun clearFullRows(): List<ClearedRow> {
@@ -546,9 +575,13 @@ class GameEngine(
     }
 
     private fun spawn(keepHoldUsed: Boolean) {
-        while (queue.size < config.queueSize) queue.addLast(randomizer.next())
-        val type = if (queue.isEmpty()) randomizer.next() else queue.removeFirst()
-        while (queue.size < config.queueSize) queue.addLast(randomizer.next())
+        fillQueue()
+        val type = queue.removeFirstOrNull() ?: nextPiece()
+        if (type == null) {
+            state = PlayState.GAME_OVER
+            return
+        }
+        fillQueue()
         val spawned = Active(type, 0, Rotation.spawnX(type), Rotation.spawnY(type))
         active = spawned
         if (!keepHoldUsed) holdUsed = false
@@ -559,6 +592,13 @@ class GameEngine(
         dropMs = 0.0
         softMs = 0.0
         if (!fits(spawned)) state = PlayState.GAME_OVER
+    }
+
+    private fun nextPiece(): Piece? =
+        if (trainingPieces == null) randomizer.next() else trainingPieces.removeFirstOrNull()
+
+    private fun fillQueue() {
+        while (queue.size < config.queueSize) queue.addLast(nextPiece() ?: break)
     }
 
     private fun isTSpin(piece: Active): Boolean {
@@ -599,7 +639,13 @@ class GameEngine(
         }
     }
 
+    private fun levelFor(clearedLines: Int): Int {
+        val speed = blitzSpeed ?: 1
+        return config.startLevel + clearedLines * speed / 10
+    }
+
     private fun gravityIntervalMs(): Double {
+        if (training != null) return 1_000.0
         if (survivalProgress != null) return SURVIVAL_FALL_MS.toDouble()
         if (zenFallMs != null) return zenFallMs.toDouble()
         return if (config.gravity == Gravity.NES) {

@@ -8,7 +8,12 @@ enum class Preset {
     }
 }
 
-enum class GameMode { FREE, ZEN, SURVIVAL }
+enum class GameMode { FREE, BLITZ, ZEN, SURVIVAL }
+
+internal object DropSensitivity {
+    const val DEFAULT = 5
+    val range = 1..10
+}
 
 internal object ZenTempo {
     const val MIN_MS = 250
@@ -17,6 +22,15 @@ internal object ZenTempo {
     const val DEFAULT_MS = MAX_MS
 
     fun isValid(ms: Int): Boolean = ms in MIN_MS..MAX_MS && ms % STEP_MS == 0
+}
+
+internal object BlitzSpeed {
+    const val MIN = 2
+    const val MAX = 10
+    const val STEP = 1
+    const val DEFAULT = MIN
+
+    fun isValid(speed: Int): Boolean = speed in MIN..MAX && speed % STEP == 0
 }
 
 enum class RotationSystem { SRS, CLASSIC }
@@ -130,9 +144,13 @@ data class ControlConfig(
     val vibration: Boolean = true,
 )
 
-enum class VisualStyle { SIMPLE, NEON, LCD, OLIVE_LCD }
+enum class VisualStyle { SIMPLE, NEON, LCD, OLIVE_LCD, DIGITAL_VOID }
 
-enum class MusicSet(val title: String) { CLASSIC("Классический"), ULTRAKILL("Ultrakill") }
+enum class MusicSet(val title: String) {
+    CLASSIC("Классический"),
+    ULTRAKILL("Ultrakill"),
+    TECHNO("Techno Music Pack"),
+}
 
 data class Settings(
     val rules: GameConfig = GameConfig.author(),
@@ -143,10 +161,11 @@ data class Settings(
     val scorePopups: Boolean = true,
     val splitRotate: Boolean = true,
     val showButtons: Boolean = true,
+    val dropSensitivity: Int = DropSensitivity.DEFAULT,
     val prikolMode: Boolean = false,
     val prikolSfxVolume: Int = 120,
-    val visualStyle: VisualStyle = VisualStyle.SIMPLE,
-    val musicSet: MusicSet = MusicSet.CLASSIC,
+    val visualStyle: VisualStyle = VisualStyle.DIGITAL_VOID,
+    val musicSet: MusicSet = MusicSet.TECHNO,
 ) {
     val configuration: GameplaySettings
         get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)
@@ -171,6 +190,7 @@ data class SettingsState(
     val savedPresets: List<SavedPreset> = emptyList(),
     val preferredPresetName: String? = null,
     val zenFallMs: Int = ZenTempo.DEFAULT_MS,
+    val blitzSpeed: Int = BlitzSpeed.DEFAULT,
 ) {
     private val configuration = settings.configuration
     private val matchingBuiltIn = settings.rules.preset.takeIf { preset ->
