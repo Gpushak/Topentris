@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoidScoreTest {
+    @Test fun separatesMusicPacksAndFormats() {
+        assertEquals("Order", voidScoreId("techno/Order.mp3"))
+        assertEquals("ultrakill--Order.mp3", voidScoreId("ultrakill/Order.mp3"))
+        assertEquals("music--Order.ogg", voidScoreId("music/Order.ogg"))
+        assertEquals("music--Order.flac", voidScoreId("music/Order.flac"))
+        assertEquals("metal--Order.mp3", voidScoreId("prikol/MetalOst/Order.mp3"))
+    }
+
     @Test fun fourRowsSettleAfterFlashWithoutExtendingInputLock() {
         val rows = (16..19).map { ClearedRow(it, List(COLS) { Piece.I }) }
         val dust = VoidDust(LineClearAnimation(rows, false), rows)

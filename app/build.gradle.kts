@@ -1,25 +1,29 @@
 import java.util.Properties
+import java.security.MessageDigest
 import javax.inject.Inject
 import org.gradle.api.file.FileSystemOperations
 import org.gradle.process.ExecOperations
 
 plugins {
+    id("com.chaquo.python") version "16.1.0"
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
+    sourceSets["main"].jniLibs.srcDir(rootProject.file("build/dv/jni"))
     namespace = "com.topentris"
     compileSdk = 34
 
     defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64", "armeabi-v7a", "x86") }
         applicationId = "com.topentris"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "2.0.0"
+        versionCode = 11
+        versionName = "2.1.3"
     }
 
     buildTypes {
@@ -57,6 +61,36 @@ android {
         }
     }
 }
+
+val analyzerPython = rootProject.file("build/dv/py310/Scripts/python.exe")
+val buildDecoder by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    inputs.files(rootProject.file("studio/build_decoder.py"), rootProject.file("studio/decoder.c"))
+    outputs.dir(rootProject.file("build/dv/jni"))
+    commandLine(if (analyzerPython.isFile) analyzerPython.absolutePath else "python",
+        "studio/build_decoder.py", "arm64-v8a", "x86_64", "armeabi-v7a", "x86")
+}
+tasks.named("preBuild") { dependsOn(buildDecoder) }
+
+val syncAnalyzer by tasks.registering(Sync::class) {
+    from(rootProject.file("studio")) { include("analyze.py", "direction.py", "hybrid.py", "portable.py", "pcm.py") }
+    into(layout.buildDirectory.dir("generated/analyzer"))
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.10"
+        if (analyzerPython.isFile) buildPython(analyzerPython.absolutePath)
+        pip {
+            install("numpy==1.26.2")
+            install("miniaudio==1.59")
+        }
+    }
+    sourceSets.getByName("main") {
+        srcDir(layout.buildDirectory.dir("generated/analyzer").get().asFile)
+    }
+}
+tasks.matching { it.name.contains("Python") }.configureEach { dependsOn(syncAnalyzer) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
@@ -126,6 +160,44 @@ abstract class StagePrikolAssets : DefaultTask() {
 }
 
 abstract class StageSoundtrack : DefaultTask() {
+    // FFmpeg chooses a random Ogg serial. Preserve the published container IDs
+    // and page checksums so unchanged audio keeps its Studio fingerprint.
+    private fun stabilizeSerial(file: File) {
+        val serial = mapOf(
+            "01-hawker-s-song.ogg" to 1514109554L,
+            "02-original-version-medley-8-tunes.ogg" to 2530724996L,
+            "03-karinka.ogg" to 3449969522L,
+            "04-northern-countries-mambo.ogg" to 1198790778L,
+            "07-first-division.ogg" to 3438244958L,
+            "10-hero-s-competition.ogg" to 2137608059L,
+            "11-ode.ogg" to 262013259L
+        )[file.name] ?: 0L
+        val crcTable = IntArray(256) { index ->
+            var value = index shl 24
+            repeat(8) { value = (value shl 1) xor if (value < 0) 0x04c11db7 else 0 }
+            value
+        }
+        val data = file.readBytes()
+        var page = 0
+        while (page < data.size) {
+            check(String(data, page, 4, Charsets.US_ASCII) == "OggS")
+            val count = data[page+26].toInt() and 255
+            var end = page + 27 + count
+            repeat(count) { end += data[page+27+it].toInt() and 255 }
+            repeat(4) {
+                data[page+14+it] = (serial ushr (8*it)).toByte()
+                data[page+22+it] = 0
+            }
+            var crc = 0
+            for (i in page until end) {
+                crc = (crc shl 8) xor crcTable[((crc ushr 24) xor data[i].toInt()) and 255]
+            }
+            repeat(4) { data[page+22+it] = (crc ushr (8*it)).toByte() }
+            page = end
+        }
+        file.writeBytes(data)
+    }
+
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val tracks: ConfigurableFileCollection
@@ -160,6 +232,7 @@ abstract class StageSoundtrack : DefaultTask() {
                     "-b:a", "160k", "-vbr", "on", "-application", "audio", output,
                 )
             }.assertNormalExitValue()
+            stabilizeSerial(output)
             output
         }
         files.sync {
@@ -167,6 +240,21 @@ abstract class StageSoundtrack : DefaultTask() {
             if (ffmpeg == null) rename { assetName(it, "flac") }
             into(destination.dir("music"))
         }
+        val output = destination.get().asFile
+        output.resolve("classic-profiles.txt").writeText(
+            output.resolve("music").listFiles().orEmpty().sortedBy { it.name }.joinToString("\n") {
+                val digest = MessageDigest.getInstance("SHA-256")
+                it.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val length = input.read(buffer)
+                        if (length < 0) break
+                        digest.update(buffer, 0, length)
+                    }
+                }
+                digest.digest().joinToString("") { byte -> "%02x".format(byte) } + " music"
+            }
+        )
     }
 
     private fun assetName(filename: String, extension: String): String {

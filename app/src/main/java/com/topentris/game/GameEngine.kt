@@ -48,6 +48,8 @@ internal class GameEngine(
     private var landedThisFrame = false
     private var lockedThisAction = false
     private val feedback = linkedSetOf<Feedback>()
+    internal var hardDropDistance = 0
+        private set
     internal var lastPlacement: List<Cell> = emptyList()
         private set
     private var clearedRowContents = emptyList<ClearedRow>()
@@ -139,6 +141,7 @@ internal class GameEngine(
 
     fun frame(dtMillis: Double, input: FrameInput = FrameInput(), softDropMs: Double = 50.0): GameSnapshot {
         feedback.clear()
+        hardDropDistance = 0
         lastPlacement = emptyList()
         clearedRowContents = emptyList()
         popupPoints = 0
@@ -371,6 +374,7 @@ internal class GameEngine(
             addScore(bonus)
             hardDropPoints = bonus
         }
+        hardDropDistance = distance
         feedback.add(Feedback.HARD_DROP)
         lockPiece()
     }

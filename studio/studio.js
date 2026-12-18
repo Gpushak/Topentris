@@ -1,5 +1,12 @@
 import { renderer, index, value, ease } from './render.js'
 const $ = (id) => document.getElementById(id)
+const params = new URLSearchParams(location.search)
+const pid = params.get('pack')
+const tid = params.get('track')
+const packUrl = pid ? '/packs/' + encodeURIComponent(pid) + '/' + encodeURIComponent(tid) : null
+const back = '/library' + (pid ? '?pack=' + encodeURIComponent(pid) : '')
+$('library').onclick = () => location.assign(back)
+const audioUrl = id => packUrl ? packUrl + '/audio' : '/audio/' + id
 const audio = $('audio'),
   tracks = $('tracks'),
   ruler = $('ruler')
@@ -64,6 +71,9 @@ const clock = (t) =>
   '.' +
   pad(Math.floor(t) % 1000, 3)
 async function api(path, body) {
+  if (packUrl) {
+    path = path.replace(/^\/score\/\d+/, packUrl + '/score').replace(/^\/action\/\d+/, packUrl)
+  }
   const r = await fetch(
     path,
     body
@@ -469,7 +479,7 @@ async function action(name) {
   })
   if (song !== id) return
   if (name === 'analyze') {
-    status('Анализ обновлён. Для применения нажмите «Вернуть авторазметку».')
+    status('Анализ обновлён. Для применения нажмите «Применить 2.2».')
     return
   }
   if ((name === 'save' || name === 'export') && rev === revision) dirty = false
@@ -520,7 +530,7 @@ async function load() {
   const request = ++generation,
     id = (song = $('song').selectedIndex)
   audio.pause()
-  audio.src = '/audio/' + id
+  audio.src = audioUrl(id)
   peaks = []
   dirty = false
   loading = true
@@ -548,7 +558,7 @@ async function load() {
     if (request === generation) loading = false
   }
   const buffer = await ctx.decodeAudioData(
-    await (await fetch('/audio/' + id)).arrayBuffer(),
+    await (await fetch(audioUrl(id))).arrayBuffer(),
   )
   if (request !== generation) return
   const samples = buffer.getChannelData(0),
@@ -579,9 +589,25 @@ audio.onended = () => {
     audio.play()
   }
 }
-options($('song'), await api('/tracks'))
-$('song').onchange = load
-$('refresh').click()
+if (packUrl) {
+  const data = await api('/packs/' + encodeURIComponent(pid))
+  const item = data.tracks.find(t => t.id === tid)
+  if (!item?.ready) location.replace(back)
+  options($('song'), [item.name])
+  $('song').disabled = true
+  $('android').hidden = true
+  document.querySelector('header a').hidden = true
+  $('export').textContent = 'Сохранить и вернуться'
+  $('export').onclick = async () => {
+    if (loading || !score) return
+    await action('save')
+    if (!dirty) location.assign(back)
+  }
+} else {
+  options($('song'), await api('/tracks'))
+  $('song').onchange = load
+  $('refresh').click()
+}
 tick()
 load()
 draw = await renderer($('sky'), $('field'))

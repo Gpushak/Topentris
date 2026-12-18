@@ -144,7 +144,16 @@ data class ControlConfig(
     val vibration: Boolean = true,
 )
 
-enum class VisualStyle { SIMPLE, NEON, LCD, OLIVE_LCD, DIGITAL_VOID }
+enum class VisualStyle {
+    SIMPLE, NEON, OLIVE_LCD, DIGITAL_VOID;
+
+    companion object {
+        fun fromPreference(name: String?): VisualStyle = when (name) {
+            "LCD" -> OLIVE_LCD
+            else -> entries.firstOrNull { it.name == name } ?: DIGITAL_VOID
+        }
+    }
+}
 
 enum class MusicSet(val title: String) {
     CLASSIC("Классический"),
@@ -166,6 +175,7 @@ data class Settings(
     val prikolSfxVolume: Int = 120,
     val visualStyle: VisualStyle = VisualStyle.DIGITAL_VOID,
     val musicSet: MusicSet = MusicSet.TECHNO,
+    val customPack: String = "",
 ) {
     val configuration: GameplaySettings
         get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)

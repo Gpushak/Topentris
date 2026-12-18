@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name="com.topentris.audio.AnalyzerCheck"
+        android:targetPackage="${applicationId}" />
+    <instrumentation android:name="com.topentris.audio.PackCheck"
+        android:targetPackage="${applicationId}" />
+</manifest>

@@ -156,9 +156,17 @@ class Soundtrack(private val context: Context) {
         applyVolumes()
     }
 
-    fun setMusic(value: Boolean, set: MusicSet) {
+    private var libraryQueue: TrackQueue? = null
+    private var libraryVersion: String? = null
+
+    internal fun setMusic(value: Boolean, set: MusicSet, pack: Pack? = null) {
+        if (libraryVersion != pack?.dir?.name) {
+            libraryVersion = pack?.dir?.name
+            libraryQueue = pack?.let { TrackQueue(it.paths(), shuffle = it.shuffle) }
+            manuallyPaused = false
+        }
         enabled = value
-        selected = when (set) {
+        selected = libraryQueue ?: when (set) {
             MusicSet.CLASSIC -> classic
             MusicSet.ULTRAKILL -> ultrakill
             MusicSet.TECHNO -> techno
@@ -245,7 +253,9 @@ class Soundtrack(private val context: Context) {
         runCatching {
             player.reset()
             player.setAudioAttributes(musicAttributes())
-            context.assets.openFd(queue.current).use { player.setDataSource(it) }
+            if (queue.current.startsWith("packs/")) {
+                player.setDataSource(java.io.File(context.filesDir,queue.current).path)
+            } else context.assets.openFd(queue.current).use { player.setDataSource(it) }
             player.prepareAsync()
         }.onFailure {
             preparing = false

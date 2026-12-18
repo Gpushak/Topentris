@@ -5,6 +5,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoidFeedbackTest {
+    @Test fun gradientFadesAndOverlapsTheNextDrop() {
+        val feedback = VoidFeedback()
+        val cells = (0..3).map { Cell(it, 19) }
+        feedback.land(cells, clearing = false, dropDistance = 0)
+        assertEquals(0, feedback.trailCount)
+        feedback.land(cells, clearing = false, dropDistance = 12)
+        val trail = VoidDrop(cells, 12)
+        val initial = trail.opacity
+        trail.age = 120f
+        assertTrue(trail.opacity in 0f..initial && trail.opacity < initial)
+        trail.age = 240f
+        assertEquals(0f, trail.opacity, 0f)
+        feedback.advance(120f)
+        feedback.land(cells, clearing = true, dropDistance = 10)
+        assertEquals(2, feedback.trailCount)
+        feedback.advance(120f)
+        assertEquals(1, feedback.trailCount)
+        feedback.advance(200f)
+        assertEquals(0, feedback.trailCount)
+    }
+
+    @Test fun hardDropUsesFinalRotationAndDoesNotReplayOnGroundedLocks() {
+        val game = GameEngine(GameConfig.guideline())
+        game.debugPiece(Piece.I, rotation = 0, x = 3, y = 3)
+        game.frame(0.0, FrameInput(rotateCw = true, hardDrop = true))
+        assertEquals(13, game.hardDropDistance)
+        assertEquals(1, game.lastPlacement.map { it.x }.distinct().size)
+        game.debugPiece(Piece.I, rotation = 1, x = 0, y = 16)
+        game.frame(0.0, FrameInput(hardDrop = true))
+        assertEquals(0, game.hardDropDistance)
+    }
+
     @Test fun mergeRenewsLifetimeButDustCannotMerge() {
         val first = VoidGain(100)
         first.age = 800f
@@ -48,7 +80,14 @@ class VoidFeedbackTest {
             val game = GameEngine(GameConfig.guideline())
             game.debugFill(0, 19, piece)
             game.debugPiece(piece, rotation = rotation, x = 3, y = 2)
+            val start = game.snapshot().active
             val result = game.frame(0.0, FrameInput(hardDrop = true))
+            val drop = VoidDrop(game.lastPlacement, game.hardDropDistance)
+            assertEquals(start.toSet(), game.lastPlacement.map { it.copy(y = it.y - game.hardDropDistance) }.toSet())
+            assertEquals(start.map { it.x }.distinct().size, drop.heads.size)
+            for (head in drop.heads) {
+                assertEquals(game.lastPlacement.filter { it.x == head.x }.minOf { it.y }, head.y)
+            }
             assertTrue(Feedback.LOCK in result.feedback)
             assertTrue(result.score > 0)
             assertEquals(0, result.popupPoints)
@@ -57,6 +96,7 @@ class VoidFeedbackTest {
             for (cell in game.lastPlacement) assertEquals(piece, result.cellAt(cell.x, cell.y))
             game.frame(0.0)
             assertTrue(game.lastPlacement.isEmpty())
+            assertEquals(0, game.hardDropDistance)
         }
     }
 
@@ -65,6 +105,8 @@ class VoidFeedbackTest {
         for (y in listOf(17, 19)) for (x in 0 until COLS) if (x != 2) game.debugFill(x, y)
         game.debugPiece(Piece.I, rotation = 1, x = 0, y = 4)
         val result = game.frame(0.0, FrameInput(hardDrop = true))
+        val drop = VoidDrop(game.lastPlacement, game.hardDropDistance)
+        assertEquals(listOf(Cell(2, 16)), drop.heads)
         assertEquals(listOf(17, 19), result.clearedRows)
         assertEquals((16..19).map { Cell(2, it) }.toSet(), game.lastPlacement.toSet())
     }

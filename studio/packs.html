@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digital Void Studio · Наборы</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/files/packs.css">
+</head><body>
+<header><div class="brand"><i></i> DIGITAL VOID <small>STUDIO</small></div>
+<span>ANALYZER 2.2</span><a id="dev" hidden href="/editor">Проект игры</a>
+<button id="help">Как пользоваться</button></header>
+<main>
+<nav><h2>Мои наборы</h2>
+<div class="bar"><button id="create" class="hot">＋ Создать</button><button id="open">Импорт ZIP</button></div>
+<input hidden type="file" id="archive" accept=".zip">
+<div id="list"></div></nav>
+<section>
+<div id="empty"><div class="symbol">♫</div><h1>Соберите свой саундтрек</h1>
+<p>Создайте набор из аудиофайлов или откройте ZIP из Topentris. Настройте реакцию Digital Void на музыку и перенесите результат в игру.</p>
+<button id="first" class="hot">Создать набор</button> <button id="import">Открыть ZIP</button></div>
+<div id="project" hidden>
+<div class="bar"><small>МУЗЫКАЛЬНЫЙ НАБОР</small><button id="delete">Удалить набор</button></div>
+<div class="bar"><h1 id="title"></h1><button id="rename">Изменить название</button></div>
+<label><input id="shuffle" type="checkbox"> В случайном порядке</label>
+<div class="bar tools"><button id="add">＋ Треки</button><button id="batch">Анализ без сценария</button>
+<button class="hot" id="zip">Экспорт ZIP ↓</button></div>
+<input hidden type="file" multiple id="songs" accept=".mp3,.wav,.flac,.ogg,.opus,.m4a,.aac">
+<div class="bar"><h2>Треки</h2><span id="stats"></span></div>
+<div id="rows"></div>
+</div>
+<footer><div id="message" role="status"></div><div id="now"></div><audio controls hidden></audio></footer>
+</section></main>
+<dialog><h2>Из Studio в Topentris</h2>
+<p>1. Создайте набор и добавьте музыку или импортируйте ZIP через «Экспорт» в библиотеке игры. Оригинал останется на месте. Изменения списка сохраняются на этом ПК автоматически.</p>
+<p>2. Стрелками задайте порядок. Отключите перемешивание для последовательного воспроизведения. Кнопка ▶ включает прослушивание.</p>
+<p>3. Нажмите «Анализ без сценария». Он пропустит уже размеченные треки. Для анализа подходят MP3, FLAC, WAV и Ogg. AAC и M4A можно перенести с готовой разметкой.</p>
+<p>4. Откройте «Сценарий», выберите дорожку, измените ключи и сохраните. Чтобы заменить ручную разметку, запустите «Анализ 2.2», затем «Применить 2.2» и сохраните.</p>
+<p>5. Нажмите «Экспорт ZIP». Перенесите архив на телефон без распаковки. В музыкальной библиотеке выберите «Импорт ZIP», сохраните набор и нажмите его название. Повторный анализ в игре заменяет ручные правки.</p>
+<p>До 200 треков, 512 МиБ на файл и 2 ГиБ на набор. Анализ от 1 секунды до 60 минут. ZIP включает сами аудиозаписи.</p>
+<button class="hot" id="close">Понятно</button></dialog>
+<script type="module" src="/files/packs.js"></script></body></html>

@@ -9,6 +9,16 @@ import org.junit.Test
 
 class TrackQueueTest {
     @Test
+    fun libraryOrderSurvivesWrapAndPrevious() {
+        val queue = TrackQueue(listOf("C", "B", "A"), shuffle = false)
+        assertEquals(listOf("C","B","A","C"), List(4) { queue.current.also { queue.advance() } })
+        assertTrue(queue.rewind())
+        assertEquals("C", queue.current)
+        queue.advance()
+        assertEquals("B", queue.current)
+    }
+
+    @Test
     fun rewindFollowsPlaybackHistoryAcrossShuffleAndKeepsForwardOrder() {
         val queue = TrackQueue(listOf("A", "B", "C"), Random(123))
         assertFalse(queue.rewind())

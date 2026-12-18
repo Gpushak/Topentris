@@ -29,19 +29,33 @@ internal class VoidFeedback {
     private var landed = emptyList<Cell>()
     private var shineMs by mutableFloatStateOf(0f)
     private var duration = 0f
+    private val trails = mutableStateListOf<VoidDrop>()
+    internal val trailCount get() = trails.size
     private val gains = mutableStateListOf<VoidGain>()
 
     fun advance(ms: Float) {
         if (shineMs < duration) shineMs += ms
+        for (trail in trails) trail.age += ms
+        while (trails.firstOrNull()?.expired == true) trails.removeAt(0)
         for (gain in gains) gain.age += ms
         while (gains.firstOrNull()?.expired == true) gains.removeAt(0)
     }
 
-    fun land(cells: List<Cell>, clearing: Boolean) {
+    fun land(cells: List<Cell>, clearing: Boolean, dropDistance: Int) {
+        if (dropDistance > 0 && cells.isNotEmpty()) {
+            if (trails.size >= 3) trails.removeAt(0)
+            trails.add(VoidDrop(cells, dropDistance))
+            duration = 0f
+            return
+        }
         landed = cells
         shineMs = 0f
         // Before compaction the row renderer still shows every cell at its original position.
         duration = if (clearing) 155f else 290f
+    }
+
+    fun drawTrails(scope: DrawScope, origin: Offset, cell: Float) {
+        for (trail in trails) trail.draw(scope, origin, cell)
     }
 
     fun award(points: Int) {

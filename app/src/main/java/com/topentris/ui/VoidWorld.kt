@@ -72,10 +72,10 @@ internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack) {
                     playback = soundtrack.playback()
                     sampleAt = now
                 }
-                val current = playback.track?.takeIf { it.startsWith("techno/") }
+                val current = playback.track
                 if (track != current || now >= checkAt) {
                     checkAt = now + 750
-                    val file = current?.let { previewFile(context,it.substringAfter('/').removeSuffix(".mp3")) }
+                    val file = current?.takeUnless { it.startsWith("packs/") }?.let { previewFile(context, voidScoreId(it)) }
                     val revision = file?.lastModified() ?: 0L
                     if (track != current || revision != stamp) {
                         job?.cancel()

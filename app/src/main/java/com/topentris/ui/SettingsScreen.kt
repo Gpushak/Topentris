@@ -66,11 +66,14 @@ fun SettingsScreen(
             ) { value ->
                 edit { it.copy(music = value) }
             }
+            if (settings.customPack.isNotEmpty()) {
+                Text("Выбран свой набор из музыкальной библиотеки", color = visuals.muted)
+            }
             Text("Набор музыки", color = visuals.text, fontSize = 15.sp)
             ChipRow {
                 MusicSet.entries.forEach { set ->
-                    ChoiceChip(set.title, settings.musicSet == set) {
-                        edit { it.copy(musicSet = set) }
+                    ChoiceChip(set.title, settings.customPack.isEmpty() && settings.musicSet == set) {
+                        edit { it.copy(musicSet = set, customPack = "") }
                     }
                 }
             }
@@ -114,7 +117,7 @@ fun SettingsScreen(
                     ChoiceChip(style.title, settings.visualStyle == style, Modifier.fillMaxWidth()) {
                         edit {
                             if (style == VisualStyle.DIGITAL_VOID && it.visualStyle != style)
-                                it.copy(visualStyle = style, musicSet = MusicSet.TECHNO, music = true)
+                                it.copy(visualStyle = style, musicSet = MusicSet.TECHNO, music = true, customPack = "")
                             else it.copy(visualStyle = style)
                         }
                     }

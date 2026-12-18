@@ -3,7 +3,6 @@ package com.topentris.ui
 import android.app.Activity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -22,7 +21,6 @@ internal val VisualStyle.title: String
         VisualStyle.DIGITAL_VOID -> "Digital Void"
         VisualStyle.SIMPLE -> "Простой"
         VisualStyle.NEON -> "Ночной неон"
-        VisualStyle.LCD -> "Карманный ЖК"
         VisualStyle.OLIVE_LCD -> "Оливковый ЖК"
     }
 
@@ -47,14 +45,14 @@ internal class Visuals(
     val bezelOuter: Color = panel,
     val bezelInner: Color = edge,
 ) {
-    val lcd = style == VisualStyle.LCD || style == VisualStyle.OLIVE_LCD
+    val lcd = style == VisualStyle.OLIVE_LCD
     val digital = style == VisualStyle.DIGITAL_VOID
     val simple = style == VisualStyle.SIMPLE
     val plateRadius = when (style) {
         VisualStyle.DIGITAL_VOID -> 8.dp
         VisualStyle.SIMPLE -> 12.dp
         VisualStyle.NEON -> 7.dp
-        VisualStyle.LCD, VisualStyle.OLIVE_LCD -> 10.dp
+        VisualStyle.OLIVE_LCD -> 10.dp
     }
     val displayFont = if (lcd) FontFamily.Monospace else FontFamily.Default
 
@@ -87,12 +85,6 @@ internal class Visuals(
             Piece.Z -> Color(0xFFF582B1)
             Piece.J -> Color(0xFF739CFF)
             Piece.L -> Color(0xFFFFAF69)
-            Piece.GARBAGE -> GarbageBlockColor
-        }
-        VisualStyle.LCD -> when (type) {
-            Piece.I, Piece.O -> Color(0xFF516034)
-            Piece.T, Piece.J -> Color(0xFF303D22)
-            Piece.S, Piece.Z, Piece.L -> Color(0xFF434E29)
             Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.OLIVE_LCD -> when (type) {
@@ -166,28 +158,6 @@ private val Neon = Visuals(
     scrim = Color(0xDC10101E),
 )
 
-private val Lcd = Visuals(
-    style = VisualStyle.LCD,
-    background = Color(0xFFE5D9BF),
-    panel = Color(0xFFD8C9A9),
-    field = Color(0xFFBAC384),
-    grid = Color(0xFFA8B377),
-    accent = Color(0xFF4D562F),
-    onAccent = Color(0xFFFFF3D6),
-    text = Color(0xFF302E25),
-    muted = Color(0xFF5B513C),
-    key = Color(0xFF634438),
-    keyPressed = Color(0xFF50362D),
-    edge = Color(0xFF79754E),
-    keyBase = Color(0xFFAB9977),
-    keyText = Color(0xFFFFF3D6),
-    drop = Color(0xFF4D562F),
-    dropText = Color(0xFFFFF3D6),
-    scrim = Color(0xEDE5D9BF),
-    bezelOuter = Color(0xFFADA482),
-    bezelInner = Color(0xFFA5A575),
-)
-
 private val OliveLcd = Visuals(
     style = VisualStyle.OLIVE_LCD,
     background = Color(0xFF20251F),
@@ -217,11 +187,9 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
         VisualStyle.SIMPLE -> Simple
         VisualStyle.DIGITAL_VOID -> Digital
         VisualStyle.NEON -> Neon
-        VisualStyle.LCD -> Lcd
         VisualStyle.OLIVE_LCD -> OliveLcd
     }
-    val lightBackground = style == VisualStyle.LCD
-    val baseScheme = (if (lightBackground) lightColorScheme() else darkColorScheme()).copy(
+    val baseScheme = darkColorScheme().copy(
         primary = visuals.accent,
         onPrimary = visuals.onAccent,
         secondary = if (visuals.lcd) visuals.accent else visuals.text,
@@ -235,7 +203,7 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
             secondaryContainer = visuals.field,
             onSecondaryContainer = visuals.text,
             surfaceContainerHigh = visuals.panel,
-            surfaceContainerHighest = if (lightBackground) baseScheme.surfaceContainerHighest else visuals.key,
+            surfaceContainerHighest = visuals.key,
             surfaceVariant = visuals.panel,
             onSurfaceVariant = visuals.muted,
             outline = visuals.edge,
@@ -250,8 +218,8 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
             window.statusBarColor = visuals.background.toArgb()
             window.navigationBarColor = visuals.background.toArgb()
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = lightBackground
-                isAppearanceLightNavigationBars = lightBackground
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
             }
         }
     }

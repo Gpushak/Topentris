@@ -6,6 +6,14 @@ import org.junit.Test
 
 class SettingsTest {
     @Test
+    fun retiredLcdFallsBackToOliveAndExistingStylesRoundTrip() {
+        assertEquals(VisualStyle.OLIVE_LCD, VisualStyle.fromPreference("LCD"))
+        assertEquals(VisualStyle.DIGITAL_VOID, VisualStyle.fromPreference(null))
+        assertEquals(VisualStyle.DIGITAL_VOID, VisualStyle.fromPreference("unknown"))
+        for (style in VisualStyle.entries) assertEquals(style, VisualStyle.fromPreference(style.name))
+    }
+
+    @Test
     fun newInstallStartsWithDigitalVoidAndTechno() {
         val settings = Settings()
         assertEquals(VisualStyle.DIGITAL_VOID, settings.visualStyle)
@@ -67,7 +75,7 @@ class SettingsTest {
 
     @Test
     fun visualStyleStaysIndependentOfBuiltInAndSavedPresets() {
-        val settings = Settings(visualStyle = VisualStyle.LCD, splitRotate = false, showButtons = false)
+        val settings = Settings(visualStyle = VisualStyle.OLIVE_LCD, splitRotate = false, showButtons = false)
         assertEquals(Preset.AUTHOR, SettingsState(settings).activeBuiltIn)
 
         val configuration = GameplaySettings(GameConfig.nes(), scorePopups = false)
@@ -75,7 +83,7 @@ class SettingsTest {
         val applied = settings.applyConfiguration(configuration)
         assertEquals(false, applied.splitRotate)
         assertEquals(false, applied.showButtons)
-        assertEquals(VisualStyle.LCD, applied.visualStyle)
+        assertEquals(VisualStyle.OLIVE_LCD, applied.visualStyle)
         assertEquals(saved, SettingsState(applied.copy(visualStyle = VisualStyle.NEON, splitRotate = true, showButtons = true), listOf(saved)).activeSavedPreset)
     }
 

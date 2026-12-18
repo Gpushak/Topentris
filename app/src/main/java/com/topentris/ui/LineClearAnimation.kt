@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import com.topentris.game.COLS
 import com.topentris.game.ClearedRow
-import com.topentris.game.Piece
 import com.topentris.game.ROWS
 import com.topentris.game.VisualStyle
 
@@ -62,7 +61,6 @@ internal class LineClearAnimation(clearedRows: List<ClearedRow>, prikolMode: Boo
                 VisualStyle.DIGITAL_VOID -> whiteClear(row, start, cell, progress, visuals)
                 VisualStyle.SIMPLE -> squeeze(row, start, cell, progress, visuals)
                 VisualStyle.NEON -> pulse(row, start, cell, progress, visuals, tiles)
-                VisualStyle.LCD -> invert(start, cell, progress, visuals)
                 VisualStyle.OLIVE_LCD -> afterglow(row, start, cell, progress, visuals)
             }
         }
@@ -122,30 +120,6 @@ private fun DrawScope.pulse(
         Offset(start.x + cell * (head - 0.23f), centerY - cell * 0.05f),
         Size(cell * 0.42f, cell * 0.1f),
     )
-}
-
-private fun DrawScope.invert(start: Offset, cell: Float, progress: Float, visuals: Visuals) {
-    if (progress < 0.38f) {
-        drawRect(visuals.piece(Piece.T), start + Offset(0f, cell * 0.05f), Size(COLS * cell, cell * 0.9f))
-        for (col in 0 until COLS) {
-            val tile = start + Offset((col + 0.18f) * cell, cell * 0.18f)
-            drawRect(Color(0xFFC9D59A), tile, Size(cell * 0.64f, cell * 0.64f))
-            drawRect(
-                visuals.accent,
-                tile + Offset(cell * 0.1f, cell * 0.1f),
-                Size(cell * 0.44f, cell * 0.44f),
-                style = Stroke(cell * 0.033f),
-            )
-        }
-    } else {
-        val remaining = (1f - progress) / 0.62f
-        drawLine(
-            visuals.accent.copy(alpha = 0.38f * remaining),
-            start + Offset(0f, cell * 0.5f),
-            start + Offset(COLS * cell, cell * 0.5f),
-            strokeWidth = cell * 0.065f,
-        )
-    }
 }
 
 private fun DrawScope.afterglow(

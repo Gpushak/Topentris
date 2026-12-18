@@ -3,8 +3,8 @@ package com.topentris.audio
 import java.util.Collections
 import kotlin.random.Random
 
-internal class TrackQueue(private val tracks: List<String>, private val random: Random = Random.Default) {
-    private val upcoming = ArrayDeque(tracks.shuffled(random))
+internal class TrackQueue(private val tracks: List<String>, private val random: Random = Random.Default, private val shuffle: Boolean = true) {
+    private val upcoming = ArrayDeque(if (shuffle) tracks.shuffled(random) else tracks)
     private val history = ArrayDeque<String>()
     var positionMs = 0
     val size get() = tracks.size
@@ -16,7 +16,7 @@ internal class TrackQueue(private val tracks: List<String>, private val random: 
         val previous = upcoming.removeFirst()
         if (rememberCurrent) history.addLast(previous)
         if (upcoming.isEmpty()) {
-            val nextCycle = tracks.shuffled(random).toMutableList()
+            val nextCycle = (if (shuffle) tracks.shuffled(random) else tracks).toMutableList()
             if (nextCycle.first() == previous) Collections.swap(nextCycle, 0, random.nextInt(1, size))
             upcoming.addAll(nextCycle)
         }

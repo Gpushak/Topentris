@@ -40,6 +40,7 @@ fun MenuScreen(
     onNewGame: () -> Unit,
     onContinue: (() -> Unit)?,
     onSettings: () -> Unit,
+    onLibrary: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
     Column(
@@ -69,6 +70,8 @@ fun MenuScreen(
         }
         Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
         Spacer(Modifier.height(12.dp))
+        Plate(label = "Музыкальная библиотека", onClick = onLibrary)
+        Spacer(Modifier.height(10.dp))
         Plate(label = "Настройки", onClick = onSettings)
         Spacer(Modifier.height(24.dp))
         MusicPlayer(soundtrack)

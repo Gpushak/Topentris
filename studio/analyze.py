@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app/src/main/assets"
 SONGS = ASSETS / "techno"
 OUT = ASSETS / "void"
 SOURCE = ROOT / "studio/analysis"
+V2 = ROOT / "studio/analysis-v2"
 
 # Scene families: tunnel, galaxy, harmonic ribbon, spiral, nebula, spectrum.
 DIRECTION = {
@@ -22,12 +23,35 @@ DIRECTION = {
     "Ultimate Overload": ([0, 5, 4, 3, 1, 2], [2, 0, 1]),
 }
 TRACKS = sorted(SONGS.glob("*.mp3"), key=lambda p: (p.stem not in DIRECTION, p.stem))
+V22 = ROOT / "studio/analysis-v22"
+V21 = ROOT / "studio/analysis-v21"
+CLASSIC = ROOT / "app/build/generated/assets/stageSoundtrack/music"
+METAL = ROOT / "PrikolFiles/MetalOst"
+PACKS = {"techno": SONGS, "ultrakill": ASSETS/"ultrakill", "music": CLASSIC, "metal": METAL}
+LIBRARY = TRACKS + [song for key, folder in PACKS.items() if key != "techno"
+                    for song in sorted(folder.glob("*")) if song.suffix.lower() in
+                    ((".ogg", ".flac") if key == "music" else (".mp3",))]
+
+
+def pack(song):
+    return next(key for key, folder in PACKS.items() if song.parent == folder)
+
+
+def score_id(song):
+    key = pack(song)
+    return song.stem if key == "techno" else key+"--"+song.name
+
+
 LANES = "kick snare hat bass melody energy scene drop camera rotation zoom density light rim blocks".split()
 CURVES = ["linear", "smooth", "hold", "in", "out"]
 
 
 def fingerprint(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as audio:
+        for block in iter(lambda: audio.read(262144), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def normalized(x):
@@ -49,13 +73,23 @@ def peaks(values, gap):
     return selected
 
 
-def analyze(path):
-    samples, rate = sf.read(path, dtype="float32", always_2d=True)
-    mono = samples.mean(axis=1)
+def analyze(path, *, legacy=False, universal=False, scene_base=None, profile_name=None,
+            progress=lambda value: None, raw=None, raw_rate=0, original=False, track_name=None):
+    if original or not universal:
+        import soundfile as sf
+        samples, rate = sf.read(path, dtype="float32", always_2d=True)
+        mono = samples.mean(axis=1)
+    else:
+        from portable import input_pcm
+        mono, rate = input_pcm(path, progress, raw, raw_rate)
+    profile_name = profile_name or next((key for key, folder in PACKS.items()
+                                         if path.parent == folder), "mixed")
+    if not rate <= len(mono) <= rate*3600:
+        raise ValueError("Track must be between one second and one hour")
     duration = round(len(mono)*1000/rate)
     hop = round(rate*.01)
     size = 2048
-    windows = np.lib.stride_tricks.sliding_window_view(np.pad(mono, size//2), size)[::hop]
+    from portable import batches
     freq = np.fft.rfftfreq(size, 1/rate)
     bands = [(32, 148), (155, 360), (1500, 4200), (6200, 15000), (240, 1450)]
     masks = [(freq >= a) & (freq < b) for a, b in bands]
@@ -63,8 +97,9 @@ def analyze(path):
     energy, flux, harmony = [], [], []
     win = np.hanning(size).astype("float32")
     last = np.zeros(size//2+1)
-    for start in range(0, len(windows), 512):
-        spectrum = np.abs(np.fft.rfft(windows[start:start+512]*win))
+    for start, count, windows in batches(mono, size, hop, 512):
+        progress(23+start*47//count)
+        spectrum = np.abs(np.fft.rfft(windows*win))
         change = np.maximum(0, np.diff(spectrum, axis=0, prepend=last[None]))
         last = spectrum[-1]
         energy.append([np.linalg.norm(spectrum[:, mask], axis=1) for mask in masks])
@@ -81,11 +116,32 @@ def analyze(path):
     def put(name, ms, value, curve="smooth"):
         lanes[name].append([int(ms), round(float(value), 3), curve])
     attacks = [f[0]*(.25+bass), np.sqrt(f[1]*f[2])/(1+bass), f[3]]
-    for name, onset, gap in zip(LANES, attacks, [24, 16, 7]):
+    # Estimate pulse stability from low-frequency attacks. On less periodic material,
+    # include broadband transients and sustained harmonic changes in the direction.
+    profile = {}
+    gaps = [24, 16, 7]
+    if universal:
+        low = attacks[0]
+        centered = low-low.mean()
+        ac = np.fft.irfft(abs(np.fft.rfft(centered, n=2*len(low)))**2)
+        stability = float(np.clip(max(ac[30:81])/max(ac[0], 1e-9)*2, 0, 1))
+        dense = float(np.clip((len(peaks(low, 11))*1000/duration-2)/2, 0, 1))
+        blend = .36*(1-stability)
+        attacks[0] = low/max(np.percentile(low, 99), 1e-6)*(1-blend)+blend*normalized(f[1]+f[2])
+        gaps[0] = round(23-10*dense)
+        # Keep the calibrated electronic pulse detector on the original pack.
+        techno = profile_name == "techno"
+        if techno:
+            attacks[0] = low
+            gaps[0] = 24
+        profile = dict(stability=round(stability, 3), density=round(dense, 3),
+                       bassWeight=.6 if techno else round(.28+.32*stability, 3))
+    for name, onset, gap in zip(LANES, attacks, gaps):
         gain = max(np.percentile(onset, 99), .0001)
         for i in peaks(onset, gap):
             if onset[i] > gain*.12:
                 put(name, max(0, round(i*hop*1000/rate)-10), min(1, onset[i]/gain), "hold")
+    progress(74)
     # Beat period is metadata. Playback uses the actual onset timestamps.
     beat = attacks[0]
     corr = np.fft.irfft(abs(np.fft.rfft(beat, n=2*len(beat)))**2)
@@ -96,9 +152,10 @@ def analyze(path):
         for i in range(0, len(signal), step):
             put(name, round(i*hop*1000/rate), signal[i:i+step].mean())
     # Adding a song must not change previously directed tracks.
-    if path.stem in DIRECTION:
-        seed = list(DIRECTION).index(path.stem) + 1
-        scenes, types = DIRECTION[path.stem]
+    stem = Path(track_name or path.name).stem
+    if stem in DIRECTION:
+        seed = list(DIRECTION).index(stem) + 1
+        scenes, types = DIRECTION[stem]
     else:
         seed = int(fingerprint(path)[:6], 16) % 997 + 7
         rng = np.random.default_rng(seed)
@@ -106,20 +163,47 @@ def analyze(path):
         types = rng.permutation(3).tolist()
     # Rank sustained changes after quiet sections, snap to a nearby kick.
     sections = []
-    strength = level*.4+bass*.6
+    bass_weight = profile.get("bassWeight", .6)
+    strength = level*.4+bass*.6 if not universal else level*(1-bass_weight)+bass*bass_weight
     for i in range(400, len(level)-250, 20):
         delta = strength[i:i+195].mean()-strength[i-280:i].mean()
         sections.append((delta, i))
     drops = []
     for delta, i in sorted(sections, reverse=True):
         ms = round(i*hop*1000/rate)
-        if ms < 8000 or duration-ms < 5500 or delta < .125 or any(abs(ms-x)<14000 for x in drops):
+        if legacy and (ms < 8000 or duration-ms < 5500 or delta < .125):
+            continue
+        # Apply spacing before snapping: neighboring attacks can shift by up to 450 ms.
+        if delta < .095 or any(abs(ms-x)<14000 for x in drops):
             continue
         close = [v[0] for v in lanes["kick"] if abs(v[0]-ms)<450 and v[1]>.42]
-        drops.append(min(close, key=lambda x: abs(x-ms)) if close else ms)
+        snapped = min(close, key=lambda x: abs(x-ms)) if close else ms
+        drops.append(snapped)
     drops.sort()
     for j, ms in enumerate(drops):
         put("drop", ms, types[j%3], "hold")
+    result = dict(version=1, track=track_name or path.name, sha256=fingerprint(path), duration=duration,
+                  seed=seed, bpm=bpm, lanes=lanes)
+    if not legacy:
+        from direction import direct
+        if universal:
+            result["profile"] = profile
+        score = direct(result)
+        if universal:
+            from hybrid import arrange, instrumental_entries
+            mixed = profile_name in ("ultrakill", "metal", "mixed")
+            progress(83)
+            if scene_base is not None:
+                if score["sha256"] != scene_base["sha256"] or scene_base["track"] != path.name:
+                    raise ValueError("Audio differs from the existing score")
+                # Use the existing drop timings and camera grid, including manual edits.
+                updated = {**scene_base, "lanes": dict(scene_base["lanes"]), "instrumental": []}
+                arrange(updated, e, f, chroma, level, bass, 1000*hop/rate, False)
+                return {**scene_base, "lanes": updated["lanes"]}
+            if mixed:
+                score["instrumental"] = instrumental_entries(mono, rate, score["lanes"], duration, progress)
+            return arrange(score, e, f, chroma, level, bass, 1000*hop/rate, mixed)
+        return score
     cuts = [0]+drops
     for ms in range(int(period*320), duration-3000, int(period*320)):
         if min(abs(ms-cut) for cut in cuts)>7500:
@@ -139,8 +223,7 @@ def analyze(path):
             put(name, ms-130, low, "in")
             put(name, ms, high, "out")
             put(name, ms+1750, base)
-    return dict(version=1, track=path.name, sha256=fingerprint(path), duration=duration,
-                seed=seed, bpm=bpm, lanes=lanes)
+    return result
 
 
 def save(path, data):
@@ -151,10 +234,28 @@ def save(path, data):
 
 
 if __name__ == "__main__":
-    for song in TRACKS:
-        data = analyze(song)
-        file = song.stem+".json"
-        save(SOURCE/file, data)
+    import argparse
+    from server import validate
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--refresh-scenes", action="store_true",
+                        help="Update only scene lanes in existing game exports")
+    args = parser.parse_args()
+    for song in LIBRARY:
+        file = score_id(song)+".json"
+        if args.refresh_scenes:
+            original = json.loads((OUT/file).read_text(encoding="utf8"))
+            data = analyze(song, universal=True, scene_base=original)
+            validate(data, song)
+            save(OUT/file, data)
+            print(file, len(data["lanes"]["scene"]), flush=True)
+            continue
+        data = analyze(song, universal=True)
+        validate(data, song)
+        save(V22/file, data)
+        if not (V2/file).exists():
+            old = analyze(song)
+            validate(old, song)
+            save(V2/file, old)
         if not (OUT/file).exists():
             save(OUT/file, data)
         print(song.stem, data["duration"], data["bpm"], {k:len(v) for k,v in data["lanes"].items()}, flush=True)

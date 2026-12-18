@@ -23,6 +23,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.topentris.audio.Effects
 import com.topentris.audio.Soundtrack
+import com.topentris.audio.PackStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.topentris.data.SettingsRepository
 import com.topentris.game.ControlConfig
 import com.topentris.game.GameConfig
@@ -32,7 +35,7 @@ import com.topentris.game.SettingsState
 import com.topentris.game.TrainingStage
 import kotlinx.coroutines.launch
 
-private enum class Page { MENU, MODES, TRAINING, GAME, SETTINGS, RULES, RECORDS }
+private enum class Page { MENU, LIBRARY, MODES, TRAINING, GAME, SETTINGS, RULES, RECORDS }
 
 private data class Session(
     val mode: GameMode?,
@@ -98,9 +101,14 @@ fun TopentrisApp(repository: SettingsRepository) {
     LaunchedEffect(Unit) {
         repository.applyAuthorDefaultOnce()
     }
-    LaunchedEffect(settings.music, settings.musicVolume, settings.musicSet) {
-        soundtrack.setVolume(settings.musicVolume / 100f)
-        soundtrack.setMusic(settings.music, settings.musicSet)
+    val packs = remember { PackStore(context.applicationContext) }
+    var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settings.musicVolume) { soundtrack.setVolume(settings.musicVolume / 100f) }
+    LaunchedEffect(settings.music, settings.musicSet, settings.customPack, page == Page.LIBRARY, revision) {
+        val selected = if (settings.customPack.isBlank()) null else withContext(Dispatchers.IO) {
+            packs.load(settings.customPack)
+        }
+        soundtrack.setMusic(settings.music && page != Page.LIBRARY, settings.musicSet, selected)
     }
     LaunchedEffect(settings.sfxVolume) {
         effects.setVolume(settings.sfxVolume / 100f)
@@ -121,7 +129,14 @@ fun TopentrisApp(repository: SettingsRepository) {
             CompositionLocalProvider(LocalWorld provides world) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     when (page) {
+                        Page.LIBRARY -> LibraryScreen(packs, settings, onMenuBack) { id, builtIn ->
+                            revision++
+                            scope.launch {
+                                repository.update { it.copy(customPack = id, musicSet = builtIn ?: it.musicSet, music = true) }
+                            }
+                        }
                         Page.MENU -> MenuScreen(
+                            onLibrary = { page = Page.LIBRARY },
                             soundtrack = soundtrack,
                             onNewGame = { page = Page.MODES },
                             onContinue = saved?.let { save ->
@@ -196,6 +211,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                             val current = session
                             if (current == null) {
                                 MenuScreen(
+                                    onLibrary = { page = Page.LIBRARY },
                                     soundtrack = soundtrack,
                                     onNewGame = { page = Page.MODES },
                                     onContinue = null,

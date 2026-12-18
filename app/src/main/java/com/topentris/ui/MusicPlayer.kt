@@ -133,7 +133,7 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
 
 internal fun trackTitle(asset: String): String {
     val filename = asset.substringAfterLast('/').substringBeforeLast('.')
-    if (asset.startsWith("prikol/") || asset.startsWith("techno/")) return filename
+    if (asset.startsWith("packs/") || asset.startsWith("prikol/") || asset.startsWith("techno/")) return filename
     return filename.replace(Regex("^\\d+-"), "").replace("-s-", "'s-").replace('-', ' ')
         .replaceFirstChar { it.titlecase() }
 }

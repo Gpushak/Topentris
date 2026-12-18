@@ -337,6 +337,7 @@ class SettingsRepository(private val context: Context) {
             controls = controls,
             music = this[Keys.music] ?: true,
             musicVolume = musicVolume,
+            customPack = this[Keys.customPack].orEmpty(),
             musicSet = enumOr(this[Keys.musicSet], MusicSet.TECHNO),
             sfxVolume = sfxVolume,
             scorePopups = this[Keys.scorePopups] ?: true,
@@ -345,7 +346,7 @@ class SettingsRepository(private val context: Context) {
             dropSensitivity = this[Keys.dropSensitivity]?.coerceIn(DropSensitivity.range) ?: DropSensitivity.DEFAULT,
             prikolMode = this[Keys.prikolMode] ?: false,
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
-            visualStyle = enumOr(this[Keys.visualStyle], VisualStyle.DIGITAL_VOID),
+            visualStyle = VisualStyle.fromPreference(this[Keys.visualStyle]),
         )
     }
 
@@ -365,6 +366,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.arr] = settings.controls.arrMs
         this[Keys.soft] = settings.controls.softDropMs
         this[Keys.vibration] = settings.controls.vibration
+        this[Keys.customPack] = settings.customPack
         this[Keys.musicSet] = settings.musicSet.name
         this[Keys.music] = settings.music
         this[Keys.musicVolume] = settings.musicVolume.coerceIn(0, 100)
@@ -447,6 +449,7 @@ class SettingsRepository(private val context: Context) {
         val arr = intPreferencesKey("arr")
         val soft = intPreferencesKey("soft_drop")
         val vibration = booleanPreferencesKey("vibration")
+        val customPack = stringPreferencesKey("customPack")
         val musicSet = stringPreferencesKey("musicSet")
         val music = booleanPreferencesKey("music")
         val musicVolume = intPreferencesKey("volume")

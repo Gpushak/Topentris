@@ -1,10 +1,21 @@
 package com.topentris.ui
 
 import android.content.Context
+import com.topentris.audio.audioHash
 import android.util.Log
 import org.json.JSONObject
 import java.security.MessageDigest
 import kotlin.math.*
+
+// Matches score_id in Studio. Preserve legacy Techno exports and USB overrides.
+internal fun voidScoreId(track: String): String {
+    val name = track.substringAfterLast('/')
+    return when (track.substringBefore('/')) {
+        "techno" -> name.removeSuffix(".mp3")
+        "prikol" -> "metal--$name"
+        else -> track.substringBefore('/') + "--" + name
+    }
+}
 
 internal data class Cue(val ms: Int, val value: Float, val curve: String)
 
@@ -65,6 +76,12 @@ internal class VoidScore(val seed: Int, val duration: Int, val lanes: Map<String
 
         fun load(context: Context, track: String, preview: java.io.File?): VoidScore? = runCatching {
             val name = track.substringAfterLast('/')
+            if (track.startsWith("packs/")) {
+                val file = java.io.File(context.filesDir,track)
+                val score = java.io.File(file.path+".json")
+                if (!score.isFile) return null
+                return read(score.readText(), name, file.audioHash())
+            }
             val digest = MessageDigest.getInstance("SHA-256")
             context.assets.open(track).use { stream ->
                 val bytes = ByteArray(65536)
@@ -75,7 +92,7 @@ internal class VoidScore(val seed: Int, val duration: Int, val lanes: Map<String
                 }
             }
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            val text = preview?.readText() ?: context.assets.open("void/" + name.removeSuffix(".mp3") + ".json")
+            val text = preview?.readText() ?: context.assets.open("void/" + voidScoreId(track) + ".json")
                 .bufferedReader().use { it.readText() }
             read(text, name, hash)
         }.onFailure { Log.w("DigitalVoid", "Cannot load $track", it) }.getOrNull()

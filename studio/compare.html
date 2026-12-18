@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digital Void · Сравнение</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/files/style.css">
+<style>
+#layout{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1fr);max-width:1100px;margin:auto}
+#screen{height:min(74vh,760px);background:#000;position:relative}
+#screen canvas{position:absolute;inset:0;margin:auto;width:auto;height:100%;max-width:100%;aspect-ratio:9/19.5}
+#panel{padding:22px;line-height:1.55}
+#panel button{margin:2px}
+#panel button[aria-pressed=true]{background:var(--hot);color:#101412}
+#time,a{color:var(--hot)}
+#rows{display:grid;gap:14px;margin:18px 0}
+#rows div{background:#17191e;border-radius:6px;padding:12px}
+#rows strong{display:block;margin-bottom:6px}
+audio{width:100%}
+#status{min-height:24px}
+@media(max-width:680px){#layout{display:block}#screen{height:44vh}#panel{padding:12px}}
+</style>
+<header><div class="brand"><i></i>DIGITAL VOID <em>2.2</em></div>
+<select id="track" aria-label="Трек"></select><a href="/">В редактор</a></header>
+<div id="layout">
+<div id="screen"><canvas id="sky"></canvas><canvas id="field"></canvas></div>
+<div id="panel">
+<div id="variants"></div>
+<p id="status" role="status">Загрузка…</p>
+<audio controls id="audio" preload="auto"></audio>
+<p><label><input type="checkbox" id="loop"> Повторять фрагмент вокруг выбранного события</label></p>
+<div id="rows"></div>
+<p>Выберите время, чтобы услышать 3 секунды до дропа и 4 после. Верхние кнопки меняют только визуал. Звук и позиция остаются общими.</p>
+<p id="caption"></p>
+</div></div>
+<script type="module" src="/files/compare.js"></script>
+</html>

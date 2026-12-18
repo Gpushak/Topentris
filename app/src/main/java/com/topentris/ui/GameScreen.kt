@@ -336,7 +336,11 @@ internal fun GameScreen(
                 if (world != null && (waveRaised || Feedback.LOCK in next.feedback)) {
                     world.impact = if (next.clearedLines > 0) 1f else .42f
                     dust.lastOrNull()?.settling = false
-                    voidFeedback?.land(if (waveRaised) emptyList() else engine.lastPlacement, next.clearedLines > 0)
+                    voidFeedback?.land(
+                        if (waveRaised) emptyList() else engine.lastPlacement,
+                        clearing = next.clearedLines > 0,
+                        dropDistance = if (next.state == PlayState.PLAYING) engine.hardDropDistance else 0,
+                    )
                 }
                 if (waveRaised) {
                     survivalRiseElapsedMs = 0.0
@@ -976,6 +980,7 @@ private fun DrawScope.drawField(
         0f
     }
     clipRect(origin.x, origin.y, origin.x + dimensions.width, origin.y + dimensions.height) {
+        voidFeedback?.drawTrails(this, origin, metrics.cell)
         var stackTop = dimensions.height + origin.y
         for (y in 0 until ROWS) {
             val rowOffset = ((motion?.clear ?: lineClear)?.sourceDistance(y) ?: 0) * remainingFall
@@ -1017,7 +1022,7 @@ internal fun DrawScope.drawSurvivalGlow(
     visuals: Visuals,
     strength: Float,
 ) {
-    val light = if (visuals.style == VisualStyle.LCD) visuals.onAccent else visuals.accent
+    val light = visuals.accent
     val height = minOf(cell * 4.6f, fieldSize.height)
     val bottom = origin.y + fieldSize.height
     val top = bottom - height
