@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.topentris.game.BlitzSpeed
 import com.topentris.game.ControlConfig
 import com.topentris.game.DropSensitivity
+import com.topentris.game.SwipeSensitivity
 import com.topentris.game.GameConfig
 import com.topentris.game.GameMode
 import com.topentris.game.GameplaySettings
@@ -346,6 +347,8 @@ class SettingsRepository(private val context: Context) {
             dropSensitivity = this[Keys.dropSensitivity]?.coerceIn(DropSensitivity.range) ?: DropSensitivity.DEFAULT,
             prikolMode = this[Keys.prikolMode] ?: false,
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
+            reducedVoidQuality = this[Keys.reducedVoidQuality] ?: false,
+            swipeSensitivity = this[Keys.swipeSensitivity]?.coerceIn(SwipeSensitivity.range) ?: SwipeSensitivity.DEFAULT,
             visualStyle = VisualStyle.fromPreference(this[Keys.visualStyle]),
         )
     }
@@ -377,6 +380,8 @@ class SettingsRepository(private val context: Context) {
         this[Keys.dropSensitivity] = settings.dropSensitivity.coerceIn(DropSensitivity.range)
         this[Keys.prikolMode] = settings.prikolMode
         this[Keys.prikolSfxVolume] = settings.prikolSfxVolume.coerceIn(0, 200)
+        this[Keys.reducedVoidQuality] = settings.reducedVoidQuality
+        this[Keys.swipeSensitivity] = settings.swipeSensitivity.coerceIn(SwipeSensitivity.range)
         this[Keys.visualStyle] = settings.visualStyle.name
     }
 
@@ -460,6 +465,8 @@ class SettingsRepository(private val context: Context) {
         val dropSensitivity = intPreferencesKey("drop_sensitivity")
         val prikolMode = booleanPreferencesKey("prikol_mode")
         val prikolSfxVolume = intPreferencesKey("prikol_sfx_volume")
+        val reducedVoidQuality = booleanPreferencesKey("reduced_void_quality")
+        val swipeSensitivity = intPreferencesKey("horizontal_swipe_percent")
         val visualStyle = stringPreferencesKey("visual_style")
         val prikolScores = stringPreferencesKey("scores_prikol")
         val savedPresets = stringPreferencesKey("saved_presets")

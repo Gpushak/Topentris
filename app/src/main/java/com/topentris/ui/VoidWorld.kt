@@ -29,10 +29,11 @@ internal class VoidWorld {
 internal val LocalWorld = staticCompositionLocalOf<VoidWorld?> { null }
 
 @Composable
-internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack) {
+internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack, reducedQuality: Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val renderer = remember { StarRenderer(context) }
+    SideEffect { renderer.reducedQuality = reducedQuality }
     val gl = remember {
         GLSurfaceView(context).apply {
             setEGLContextClientVersion(2)
@@ -104,7 +105,8 @@ private class StarRenderer(private val context: Context) : GLSurfaceView.Rendere
     private var aspect = 1f
     private var scale = 1f
     private val uniforms = IntArray(5)
-    private val count = 65536
+    @Volatile var reducedQuality = false
+    private val count = 65_536
 
     private fun shader(type: Int, file: String): Int {
         val id = glCreateShader(type)
@@ -155,9 +157,11 @@ private class StarRenderer(private val context: Context) : GLSurfaceView.Rendere
     override fun onDrawFrame(gl: GL10?) {
         val data = state.copyOf()
         data[1] = aspect
-        data[2] = scale
+        // Seeds are uniformly distributed. Reuse the same buffer and compensate for lower density.
+        val reduced = reducedQuality
+        data[2] = if (reduced) scale * 1.1f else scale
         glClear(GL_COLOR_BUFFER_BIT)
         for (i in uniforms.indices) glUniform4fv(uniforms[i],1,data,4*i)
-        glDrawArrays(GL_POINTS,0,count)
+        glDrawArrays(GL_POINTS, 0, if (reduced) count * 3 / 4 else count)
     }
 }

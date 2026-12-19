@@ -5,6 +5,15 @@ import org.junit.Test
 
 class DragTest {
     @Test
+    fun horizontalSensitivityScalesBothDirectionsAndClampsAtWalls() {
+        assertEquals(5, relativeDragColumn(4, 80f, 40f, 50))
+        assertEquals(3, relativeDragColumn(4, -80f, 40f, 50))
+        assertEquals(8, relativeDragColumn(4, 80f, 40f, 200))
+        assertEquals(0, relativeDragColumn(4, -80f, 40f, 200))
+        assertEquals(9, relativeDragColumn(8, 80f, 40f, 200))
+    }
+
+    @Test
     fun horizontalDragKeepsThePieceAndFollowsTheSwipe() {
         val cell = 40f
         assertEquals(4, relativeDragColumn(anchor = 4, travelPx = 0f, cellPx = cell))

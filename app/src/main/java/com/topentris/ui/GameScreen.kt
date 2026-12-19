@@ -90,6 +90,7 @@ import com.topentris.game.COLS
 import com.topentris.game.Cell
 import com.topentris.game.ControlConfig
 import com.topentris.game.DropSensitivity
+import com.topentris.game.SwipeSensitivity
 import com.topentris.game.DasController
 import com.topentris.game.Feedback
 import com.topentris.game.FrameInput
@@ -132,6 +133,7 @@ internal fun GameScreen(
     splitRotate: Boolean,
     showButtons: Boolean,
     dropSensitivity: Int,
+    swipeSensitivity: Int,
     prikolMode: Boolean,
     prikolVolume: Float,
     resume: MatchSave?,
@@ -466,8 +468,8 @@ internal fun GameScreen(
                     Canvas(
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(sessionId, fieldInputEnabled, dropSensitivity) {
-                                if (fieldInputEnabled) watchField(live, board, dropSensitivity)
+                            .pointerInput(sessionId, fieldInputEnabled, dropSensitivity, swipeSensitivity) {
+                                if (fieldInputEnabled) watchField(live, board, dropSensitivity, swipeSensitivity)
                             }
                             .survivalIndicatorSemantics(snap.survival),
                     ) {
@@ -1231,9 +1233,10 @@ internal fun committedSideTravel(aimedPx: Float, travelX: Float, travelY: Float,
 }
 
 /** Column the piece should occupy after a horizontal drag, measured from where it already stood. */
-internal fun relativeDragColumn(anchor: Int, travelPx: Float, cellPx: Float): Int {
+internal fun relativeDragColumn(anchor: Int, travelPx: Float, cellPx: Float, sensitivity: Int = SwipeSensitivity.DEFAULT): Int {
     if (cellPx <= 0f) return anchor.coerceIn(0, COLS - 1)
-    return (anchor + (travelPx / cellPx).roundToInt()).coerceIn(0, COLS - 1)
+    val multiplier = sensitivity.coerceIn(SwipeSensitivity.range) / 100f
+    return (anchor + (travelPx / cellPx * multiplier).roundToInt()).coerceIn(0, COLS - 1)
 }
 
 /** How many cells a slow downward swipe has earned. The piece never gets ahead of the finger. */
@@ -1378,7 +1381,7 @@ private class LiveInput {
     }
 }
 
-private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardRef, dropSensitivity: Int) {
+private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardRef, dropSensitivity: Int, swipeSensitivity: Int) {
     val slop = viewConfiguration.touchSlop
     val swipe = slop * 3f
     awaitPointerEventScope {
@@ -1489,7 +1492,7 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     sideways.sample(instantDx, instantDy)
                 }
                 val aimed = committedSideTravel(sideways.travel, travelX, travelY, metrics.cell)
-                input.drag = relativeDragColumn(anchorColumn, aimed, metrics.cell)
+                input.drag = relativeDragColumn(anchorColumn, aimed, metrics.cell, swipeSensitivity)
                 if (input.drag != anchorColumn) flick = null
                 input.followDrop(softDropCells(travelY, metrics.cell))
                 change.consume()

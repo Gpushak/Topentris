@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.topentris.audio.Soundtrack
 import com.topentris.game.BlitzSpeed
 import com.topentris.game.DropSensitivity
+import com.topentris.game.SwipeSensitivity
 import com.topentris.game.GameMode
 import com.topentris.game.Generator
 import com.topentris.game.MusicSet
@@ -123,6 +124,17 @@ fun SettingsScreen(
                     }
                 }
             }
+            if (settings.visualStyle == VisualStyle.DIGITAL_VOID) {
+                Text("Качество фона Digital Void", color = visuals.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip("Полное", !settings.reducedVoidQuality, Modifier.weight(1f)) {
+                        edit { it.copy(reducedVoidQuality = false) }
+                    }
+                    ChoiceChip("Пониженное", settings.reducedVoidQuality, Modifier.weight(1f)) {
+                        edit { it.copy(reducedVoidQuality = true) }
+                    }
+                }
+            }
             ToggleRow(
                 label = "Всплывающие очки",
                 hint = "Цифра поднимается и гаснет. Если закрыто четыре линии, рядом появляется «Тетрис!».",
@@ -138,6 +150,15 @@ fun SettingsScreen(
                 color = visuals.muted,
                 fontSize = 13.sp,
             )
+            val swipeRange = SwipeSensitivity.range
+            SliderRow(
+                title = "Чувствительность свайпа влево и вправо",
+                valueLabel = "${settings.swipeSensitivity}%",
+                hint = "При 100% фигура следует за пальцем. Чем выше значение, тем дальше она сдвигается.",
+                value = settings.swipeSensitivity,
+                range = swipeRange.first.toFloat()..swipeRange.last.toFloat(),
+                steps = (swipeRange.last - swipeRange.first) / 5 - 1,
+            ) { value -> edit { it.copy(swipeSensitivity = value) } }
             val range = DropSensitivity.range
             SliderRow(
                 title = "Чувствительность жёсткого сброса",

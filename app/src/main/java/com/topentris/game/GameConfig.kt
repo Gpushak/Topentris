@@ -10,6 +10,11 @@ enum class Preset {
 
 enum class GameMode { FREE, BLITZ, ZEN, SURVIVAL }
 
+internal object SwipeSensitivity {
+    const val DEFAULT = 100
+    val range = 50..200
+}
+
 internal object DropSensitivity {
     const val DEFAULT = 5
     val range = 1..10
@@ -176,6 +181,8 @@ data class Settings(
     val visualStyle: VisualStyle = VisualStyle.DIGITAL_VOID,
     val musicSet: MusicSet = MusicSet.TECHNO,
     val customPack: String = "",
+    val reducedVoidQuality: Boolean = false,
+    val swipeSensitivity: Int = SwipeSensitivity.DEFAULT,
 ) {
     val configuration: GameplaySettings
         get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)

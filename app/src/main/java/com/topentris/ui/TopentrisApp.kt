@@ -125,7 +125,7 @@ fun TopentrisApp(repository: SettingsRepository) {
     TopentrisTheme(settings.visualStyle) {
         Surface(Modifier.fillMaxSize(), color = LocalVisuals.current.background) {
             val world = if (LocalVisuals.current.digital) remember { VoidWorld() } else null
-            if (world != null) VoidBackground(world, soundtrack)
+            if (world != null) VoidBackground(world, soundtrack, settings.reducedVoidQuality)
             CompositionLocalProvider(LocalWorld provides world) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     when (page) {
@@ -230,6 +230,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                                     splitRotate = current.splitRotate,
                                     showButtons = current.showButtons,
                                     dropSensitivity = settings.dropSensitivity,
+                                    swipeSensitivity = settings.swipeSensitivity,
                                     prikolMode = current.prikolMode,
                                     prikolVolume = settings.prikolSfxVolume / 100f,
                                     resume = current.resume,
