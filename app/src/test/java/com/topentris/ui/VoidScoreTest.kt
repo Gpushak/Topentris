@@ -15,16 +15,15 @@ class VoidScoreTest {
 
     @Test fun fourRowsSettleAfterFlashWithoutExtendingInputLock() {
         val rows = (16..19).map { ClearedRow(it, List(COLS) { Piece.I }) }
-        val dust = VoidDust(LineClearAnimation(rows, false), rows)
-        assertEquals(4, dust.clear.sourceDistance(19))
+        val clear = LineClearAnimation(rows, false)
+        val dust = VoidDust(rows)
+        assertEquals(4, clear.sourceDistance(19))
         dust.elapsed = 160_000_000L
-        assertEquals(1f, dust.remaining(), 0f)
+        assertEquals(0f, dust.particleAgeMs, 0f)
+        assertEquals(1f, clear.remainingFall(dust.elapsed), 0f)
         dust.elapsed = LINE_CLEAR_DURATION_NS
-        assertTrue(dust.remaining() in .7f..0.8f)
-        dust.elapsed = 250_000_000L
-        assertEquals(.5f, dust.remaining(), .001f)
-        dust.elapsed = 340_000_000L
-        assertEquals(0f, dust.remaining(), 0f)
+        assertEquals(55f, dust.particleAgeMs, 0f)
+        assertEquals(0f, clear.remainingFall(dust.elapsed), 0f)
     }
 
     @Test fun seekAndInterpolation() {

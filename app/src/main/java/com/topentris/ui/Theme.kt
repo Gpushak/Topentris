@@ -2,6 +2,7 @@ package com.topentris.ui
 
 import android.app.Activity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,11 +11,43 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.topentris.R
 import com.topentris.game.Piece
 import com.topentris.game.VisualStyle
+
+private val Play = FontFamily(
+    Font(R.font.play_regular),
+    Font(R.font.play_bold, FontWeight.Bold),
+)
+private val Unbounded = FontFamily(Font(R.font.unbounded_bold, FontWeight.Bold))
+private val Tiny5 = FontFamily(Font(R.font.tiny5))
+private val DigitalTypography = typeface(Play)
+private val LcdTypography = typeface(Tiny5)
+
+private fun typeface(family: FontFamily) = Typography().run {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = family),
+        displayMedium = displayMedium.copy(fontFamily = family),
+        displaySmall = displaySmall.copy(fontFamily = family),
+        headlineLarge = headlineLarge.copy(fontFamily = family),
+        headlineMedium = headlineMedium.copy(fontFamily = family),
+        headlineSmall = headlineSmall.copy(fontFamily = family),
+        titleLarge = titleLarge.copy(fontFamily = family),
+        titleMedium = titleMedium.copy(fontFamily = family),
+        titleSmall = titleSmall.copy(fontFamily = family),
+        bodyLarge = bodyLarge.copy(fontFamily = family),
+        bodyMedium = bodyMedium.copy(fontFamily = family),
+        bodySmall = bodySmall.copy(fontFamily = family),
+        labelLarge = labelLarge.copy(fontFamily = family),
+        labelMedium = labelMedium.copy(fontFamily = family),
+        labelSmall = labelSmall.copy(fontFamily = family),
+    )
+}
 
 internal val VisualStyle.title: String
     get() = when (this) {
@@ -42,8 +75,6 @@ internal class Visuals(
     val drop: Color,
     val dropText: Color,
     val scrim: Color,
-    val bezelOuter: Color = panel,
-    val bezelInner: Color = edge,
 ) {
     val lcd = style == VisualStyle.OLIVE_LCD
     val digital = style == VisualStyle.DIGITAL_VOID
@@ -52,9 +83,19 @@ internal class Visuals(
         VisualStyle.DIGITAL_VOID -> 8.dp
         VisualStyle.SIMPLE -> 12.dp
         VisualStyle.NEON -> 7.dp
-        VisualStyle.OLIVE_LCD -> 10.dp
+        VisualStyle.OLIVE_LCD -> 0.dp
     }
-    val displayFont = if (lcd) FontFamily.Monospace else FontFamily.Default
+    val displayFont = when {
+        digital -> Play
+        lcd -> Tiny5
+        else -> FontFamily.Default
+    }
+    val logoFont = if (digital) Unbounded else displayFont
+    val scoreFont = when {
+        digital -> Unbounded
+        lcd -> Tiny5
+        else -> FontFamily.Monospace
+    }
 
     fun piece(type: Piece): Color = when (style) {
         VisualStyle.DIGITAL_VOID -> when (type) {
@@ -88,10 +129,9 @@ internal class Visuals(
             Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.OLIVE_LCD -> when (type) {
-            Piece.I, Piece.O -> Color(0xFF94B77F)
+            Piece.I, Piece.O -> Color(0xFFA9C58A)
             Piece.T, Piece.J -> Color(0xFFB9D896)
-            Piece.S, Piece.Z, Piece.L -> Color(0xFF719269)
-            Piece.GARBAGE -> GarbageBlockColor
+            Piece.S, Piece.Z, Piece.L, Piece.GARBAGE -> Color(0xFF819572)
         }
     }
 }
@@ -176,7 +216,6 @@ private val OliveLcd = Visuals(
     drop = Color(0xFFA9C58A),
     dropText = Color(0xFF111A15),
     scrim = Color(0xED20251F),
-    bezelOuter = Color(0xFF384237),
 )
 
 internal val LocalVisuals = staticCompositionLocalOf { Simple }
@@ -224,6 +263,14 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
         }
     }
     CompositionLocalProvider(LocalVisuals provides visuals) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = when {
+                visuals.digital -> DigitalTypography
+                visuals.lcd -> LcdTypography
+                else -> MaterialTheme.typography
+            },
+            content = content,
+        )
     }
 }

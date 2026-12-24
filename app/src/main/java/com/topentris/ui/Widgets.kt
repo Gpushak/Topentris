@@ -14,16 +14,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.topentris.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,19 +59,26 @@ fun Plate(
         alignment = if (centered) Alignment.Center else Alignment.CenterStart,
         onClick = onClick,
     ) {
-        Text(
-            text = label,
-            color = if (accent) visuals.onAccent else visuals.text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            val color = if (accent) visuals.onAccent else visuals.text
+            if (visuals.lcd && !centered) menuGlyph(label)?.let { PixelIcon(it, color) }
+            Text(label, color = color, fontSize = if (visuals.lcd) 17.sp else 18.sp,
+                fontWeight = if (visuals.digital) FontWeight.Bold else FontWeight.Medium)
+        }
     }
 }
 
 @Composable
 internal fun IconPlate(icon: Int, label: String, modifier: Modifier, onClick: () -> Unit) {
     PlateSurface(modifier = modifier, accent = false, alignment = Alignment.Center, onClick = onClick) {
-        Icon(
+        if (LocalVisuals.current.lcd) {
+            val glyph = when (icon) {
+                R.drawable.ic_records -> Glyph.CUP
+                R.drawable.ic_rules -> Glyph.GEAR
+                else -> Glyph.INFO
+            }
+            PixelIcon(glyph, LocalVisuals.current.text, Modifier.semantics { contentDescription = label })
+        } else Icon(
             painter = painterResource(icon),
             contentDescription = label,
             tint = LocalVisuals.current.text,
@@ -84,15 +97,17 @@ private fun PlateSurface(
 ) {
     val visuals = LocalVisuals.current
     val shape = RoundedCornerShape(visuals.plateRadius)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed = visuals.lcd && interaction.collectIsPressedAsState().value
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (visuals.lcd) Modifier.shadow(2.dp, shape) else Modifier)
+            .then(if (visuals.lcd) Modifier.background(visuals.keyBase).padding(bottom = 3.dp).offset(y = if (pressed) 3.dp else 0.dp) else Modifier)
             .clip(shape)
-            .background(if (accent) visuals.accent else visuals.panel)
+            .background(if (accent) visuals.accent else if (visuals.lcd) visuals.key else visuals.panel)
             .then(if (!visuals.simple && !accent) Modifier.border(1.dp, visuals.edge, shape) else Modifier)
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
-            .padding(vertical = 16.dp, horizontal = 18.dp),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(vertical = if (visuals.lcd) 14.dp else 16.dp, horizontal = if (visuals.lcd) 9.dp else 18.dp),
         contentAlignment = alignment,
     ) {
         content()
@@ -111,7 +126,9 @@ fun Section(
         Row(
             Modifier
                 .fillMaxWidth()
-                .tap(onToggle)
+                .then(if (visuals.lcd) Modifier.background(visuals.key).border(1.dp, visuals.edge) else Modifier)
+                .then(if (visuals.lcd) Modifier.clickable(onClick = onToggle) else Modifier.tap(onToggle))
+                .padding(horizontal = if (visuals.lcd) 12.dp else 0.dp)
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

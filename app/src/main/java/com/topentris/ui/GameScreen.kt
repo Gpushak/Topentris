@@ -74,7 +74,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -95,6 +94,7 @@ import com.topentris.game.DasController
 import com.topentris.game.Feedback
 import com.topentris.game.FrameInput
 import com.topentris.game.GameConfig
+import com.topentris.game.GameMode
 import com.topentris.game.GameEngine
 import com.topentris.game.TrainingStage
 import com.topentris.game.TrainingCompletion
@@ -146,6 +146,15 @@ internal fun GameScreen(
 ) {
     val visuals = LocalVisuals.current
     val world = LocalWorld.current
+    val music = LocalLcdMusic.current
+    val lcd = if (visuals.lcd) {
+        val image = ImageBitmap.imageResource(R.drawable.lcd_moscow)
+        // A successful training task opens the next board while its fireworks are still visible.
+        val salute = remember { LcdSalute() }
+        remember(sessionId, image) { LcdMotion(image, salute) }
+    } else null
+    var recordsOpen by remember(sessionId) { mutableStateOf(false) }
+    var fillFinished by remember(sessionId) { mutableStateOf(false) }
     val voidFeedback = remember(sessionId, world) { world?.let { VoidFeedback() } }
     val dust = remember(sessionId) { androidx.compose.runtime.mutableStateListOf<VoidDust>() }
     val tiles = neonTiles(visuals)
@@ -182,7 +191,6 @@ internal fun GameScreen(
     var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
     var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
     var survivalRiseElapsedMs by remember(sessionId) { mutableDoubleStateOf(SURVIVAL_FLASH_MS) }
-    val fieldInputEnabled = playing && lineClear == null
     val gameOver = snap.state == PlayState.GAME_OVER || (lineClear != null && engine.playState == PlayState.GAME_OVER)
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember(lifecycleOwner) {
@@ -287,7 +295,7 @@ internal fun GameScreen(
         resumeSeconds = null
     }
 
-    LaunchedEffect(engine) {
+    LaunchedEffect(engine, lcd) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
@@ -296,23 +304,27 @@ internal fun GameScreen(
                     val alive = floaters.filter { now - it.born < POPUP_LIFE_NS }
                     if (alive.size != floaters.size) floaters = alive
                 }
-                if (!foreground || snap.state != PlayState.PLAYING) {
+                val finishingTraining = training != null &&
+                    snap.state == PlayState.GAME_OVER && engine.trainingWon
+                if (!foreground || (snap.state != PlayState.PLAYING && !finishingTraining)) {
                     last = 0L
                     return@withFrameNanos
                 }
                 val elapsed = if (last == 0L) 0L else now - last
                 val dt = if (last == 0L) 16.0 else elapsed.coerceAtMost(100_000_000L) / 1_000_000.0
                 last = now
+                lcd?.advance(elapsed / 1_000_000f)
+                if (finishingTraining) return@withFrameNanos
                 if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
                     survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
                 }
                 voidFeedback?.advance(elapsed / 1_000_000f)
                 if (dust.isNotEmpty()) {
                     for (cloud in dust) cloud.elapsed += elapsed
-                    dust.removeAll { it.elapsed > 3_160_000_000L }
+                    dust.removeAll { it.elapsed > CLEAR_DURATION_NS + 3_000_000_000L }
                 }
                 if (lineClear != null) {
-                    live.discardActions()
+                    live.bufferClear(das, dt, controlsState.value)
                     if (engine.playState == PlayState.PLAYING) prikolEffects?.advance(dt)
                     lineClearElapsed += elapsed
                     if (lineClearElapsed >= LINE_CLEAR_DURATION_NS) {
@@ -325,6 +337,9 @@ internal fun GameScreen(
                 }
                 val cfg = controlsState.value
                 val next = engine.frame(dt, live.consume(das, dt, cfg), cfg.softDropMs.toDouble())
+                if (lcd != null && ValueAnimator.areAnimatorsEnabled()) {
+                    lcd.step(snap, next, engine.hardDropDistance, engine.lastPlacement)
+                }
                 if (Feedback.LOCK in next.feedback || next.holdUsed && !snap.holdUsed) {
                     board.pieceVersion++
                 }
@@ -337,7 +352,6 @@ internal fun GameScreen(
                 val waveRaised = next.survivalRise != snap.survivalRise
                 if (world != null && (waveRaised || Feedback.LOCK in next.feedback)) {
                     world.impact = if (next.clearedLines > 0) 1f else .42f
-                    dust.lastOrNull()?.settling = false
                     voidFeedback?.land(
                         if (waveRaised) emptyList() else engine.lastPlacement,
                         clearing = next.clearedLines > 0,
@@ -354,10 +368,9 @@ internal fun GameScreen(
                 }
                 if (next.clearedRowContents.isNotEmpty() && !waveRaised) {
                     lineClear = LineClearAnimation(next.clearedRowContents, prikolMode)
-                    if (world != null) dust.add(VoidDust(checkNotNull(lineClear), next.clearedRowContents))
+                    if (world != null) dust.add(VoidDust(next.clearedRowContents))
                     lineClearElapsed = 0L
                     live.discardActions()
-                    das.reset()
                     // The settled engine state is ready to save while the screen still shows the clear.
                     publishSnapshot(
                         next.copy(
@@ -420,7 +433,9 @@ internal fun GameScreen(
     }
 
     BackHandler {
-        if (showingSolution) {
+        if (recordsOpen) {
+            recordsOpen = false
+        } else if (showingSolution) {
             solutionIndex = null
         } else if (snap.state == PlayState.PLAYING || resumeSeconds != null) {
             pauseMatch()
@@ -430,6 +445,16 @@ internal fun GameScreen(
         }
     }
 
+    val mode = when {
+        survival -> GameMode.SURVIVAL
+        zenFallMs != null -> GameMode.ZEN
+        blitzSpeed != null -> GameMode.BLITZ
+        else -> GameMode.FREE
+    }
+    if (recordsOpen && visuals.lcd) {
+        RecordsScreen(mode, repository, recordPlace, rules.preset, prikolMode) { recordsOpen = false }
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (training != null && puzzle != null) {
@@ -468,18 +493,21 @@ internal fun GameScreen(
                     Canvas(
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(sessionId, fieldInputEnabled, dropSensitivity, swipeSensitivity) {
-                                if (fieldInputEnabled) watchField(live, board, dropSensitivity, swipeSensitivity)
+                            .pointerInput(sessionId, playing, dropSensitivity, swipeSensitivity) {
+                                if (playing) watchField(live, board, dropSensitivity, swipeSensitivity)
                             }
                             .survivalIndicatorSemantics(snap.survival),
                     ) {
                         val clear = lineClear
+                        if (lcd != null && playing && !showingSolution) {
+                            lcd.frozen = music?.city ?: LcdPulse()
+                        }
                         drawField(
                             displayed, prikolMode, visuals, tiles, clear,
                             if (clear == null) 0L else lineClearElapsed,
                             survivalRiseElapsedMs, world?.frame,
                             if (showingSolution) emptyList() else dust,
-                            if (showingSolution) null else voidFeedback, scorePopups,
+                            if (showingSolution) null else voidFeedback, scorePopups, lcd,
                         )
                     }
                     if (!showingSolution && visuals.lcd && scorePopups) {
@@ -560,11 +588,15 @@ internal fun GameScreen(
             ResumeCountdown(seconds)
         } else if (snap.state == PlayState.PAUSED) {
             Overlay(title = "Пауза", detail = "Партия на паузе") {
-                Plate(label = "Продолжить", accent = true, onClick = { resumeSeconds = 3 })
-                Plate(label = if (training == null) "Заново" else "Повторить", onClick = onRestart)
-                Plate(label = if (training == null) "В меню" else "К заданиям", onClick = { leave() })
-                MusicPlayer(soundtrack)
+                Plate(label = "Продолжить", accent = true, centered = visuals.lcd, onClick = { resumeSeconds = 3 })
+                Plate(label = if (training == null) "Заново" else "Повторить", centered = visuals.lcd, onClick = onRestart)
+                Plate(label = if (training == null) "В меню" else "К заданиям", centered = visuals.lcd, onClick = { leave() })
+                MusicPlayer(soundtrack, compact = visuals.lcd)
             }
+        } else if (training == null && snap.state == PlayState.GAME_OVER && lcd != null) {
+            if (!fillFinished) LcdFill(lcd) { fillFinished = true }
+            LcdResults(mode, snap, recordPlace, onRestart, { recordsOpen = true }, { leave() },
+                filling = !fillFinished)
         } else if (training == null && snap.state == PlayState.GAME_OVER) {
             val place = recordPlace
             val detail = buildString {
@@ -592,7 +624,7 @@ internal fun GameScreen(
 
 @Composable
 private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composable ColumnScope.() -> Unit) {
-    if (visuals.simple || visuals.digital) {
+    if (visuals.simple || visuals.digital || visuals.lcd) {
         Column(modifier, content = content)
         return
     }
@@ -600,16 +632,7 @@ private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composa
         val width = minOf(maxWidth, (maxHeight - 108.dp).coerceAtLeast(0.dp) / 2 + 20.dp)
         Column(Modifier.width(width).fillMaxHeight()) {
             GameWordmark(visuals, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp))
-            val bezel = if (visuals.lcd) {
-                val shape = RoundedCornerShape(16.dp)
-                Modifier
-                    .background(visuals.bezelOuter, shape)
-                    .border(1.dp, visuals.edge, shape)
-                    .padding(3.dp)
-                    .background(visuals.bezelInner, RoundedCornerShape(13.dp))
-                    .padding(2.dp)
-            } else Modifier
-            Column(Modifier.fillMaxWidth().weight(1f).then(bezel), content = content)
+            Column(Modifier.fillMaxWidth().weight(1f), content = content)
         }
     }
 }
@@ -618,14 +641,14 @@ private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composa
 @Composable
 private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
-    val panelShape = RoundedCornerShape(6.dp)
-    val slotShape = RoundedCornerShape(4.dp)
+    val panelShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 6.dp)
+    val slotShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 4.dp)
     val panelColor = if (visuals.lcd) lerp(visuals.field, visuals.grid, 0.35f) else visuals.panel
     val panel = Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
     val label = TextStyle(
         color = if (visuals.lcd) visuals.text else visuals.muted,
         fontFamily = visuals.displayFont,
-        fontSize = 11.sp,
+        fontSize = if (visuals.lcd) 13.sp else 11.sp,
         lineHeight = 14.sp,
     )
     val slotHeight = 27.dp
@@ -639,14 +662,16 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Счёт", style = label)
+                Text("Счёт", style = if (visuals.digital) label.copy(
+                    fontFamily = visuals.scoreFont, fontWeight = FontWeight.Bold,
+                ) else label)
                 Text(
                     formatScore(snap.score),
                     color = visuals.text,
                     fontSize = 18.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = visuals.scoreFont,
                 )
             }
             snap.survival?.let { progress ->
@@ -755,7 +780,7 @@ private fun ScoreFloaters(floaters: List<ScoreFloater>, now: Long, survival: Boo
                     color = visuals.text,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = visuals.scoreFont,
                 )
             }
         }
@@ -865,7 +890,7 @@ private fun ControlPad(
 private fun ResumeCountdown(seconds: Int) {
     val visuals = LocalVisuals.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        BlockingScrim()
+        BlockingScrim(if (visuals.lcd) Color(0x82111A15) else visuals.scrim)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Продолжение через", color = visuals.text, fontSize = 18.sp)
             Text("$seconds", color = visuals.accent, fontSize = 64.sp, fontWeight = FontWeight.Bold)
@@ -881,15 +906,17 @@ private fun Overlay(
 ) {
     val visuals = LocalVisuals.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        BlockingScrim()
+        BlockingScrim(if (visuals.lcd) Color(0x82111A15) else visuals.scrim)
         Column(
             Modifier
-                .padding(horizontal = 28.dp)
+                .padding(horizontal = if (visuals.lcd) 34.dp else 28.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .background(visuals.panel, RoundedCornerShape(if (visuals.simple) 16.dp else visuals.plateRadius))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .then(if (visuals.lcd) Modifier.border(2.dp, Color(0xFF718269)) else Modifier)
+                .padding(horizontal = 20.dp, vertical = if (visuals.lcd) 14.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (visuals.lcd) 8.dp else 10.dp),
+            horizontalAlignment = if (visuals.lcd) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(title, color = visuals.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(detail, color = visuals.muted, fontSize = 15.sp)
@@ -899,11 +926,11 @@ private fun Overlay(
 }
 
 @Composable
-private fun BlockingScrim() {
+private fun BlockingScrim(color: Color = LocalVisuals.current.scrim) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(LocalVisuals.current.scrim)
+            .background(color)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -927,6 +954,7 @@ private fun DrawScope.drawField(
     dust: List<VoidDust>,
     voidFeedback: VoidFeedback?,
     scorePopups: Boolean,
+    lcd: LcdMotion?,
 ) {
     val metrics = fieldMetrics(size.width, size.height, snap.survival != null)
     if (metrics.cell <= 1f) return
@@ -934,9 +962,11 @@ private fun DrawScope.drawField(
     val dimensions = Size(metrics.cell * COLS, metrics.cell * ROWS)
     val playing = snap.state == PlayState.PLAYING
     val animateSurvival = snap.survival != null && ValueAnimator.areAnimatorsEnabled()
-    snap.survival?.let { drawSurvivalIndicator(metrics, it, visuals, playing && animateSurvival) }
+    if (lcd != null) drawLcdCity(lcd.city, lcd.frozen, origin, dimensions)
+    val survival = snap.survival
+    survival?.let { drawSurvivalIndicator(metrics, it, visuals, playing && animateSurvival) }
     val usePrikolColors = prikolMode && visuals.simple
-    drawRoundRect(
+    if (lcd == null) drawRoundRect(
         color = if (usePrikolColors) Color(0xFF301034) else visuals.field,
         topLeft = origin,
         size = dimensions,
@@ -954,8 +984,18 @@ private fun DrawScope.drawField(
     if (visuals.digital) {
         voidEdge(origin, dimensions, frame)
         for (cloud in dust) cloud.draw(this, origin, metrics.cell)
+    } else if (visuals.lcd) {
+        val stroke = 1.dp.roundToPx().toFloat()
+        val left = origin.x.roundToInt().toFloat()
+        val top = origin.y.roundToInt().toFloat()
+        val width = dimensions.width.roundToInt().toFloat()
+        val height = dimensions.height.roundToInt().toFloat()
+        for (x in listOf(left, left + width - stroke))
+            drawRect(visuals.accent, Offset(x, top), Size(stroke, height))
+        for (y in listOf(top, top + height - stroke))
+            drawRect(visuals.edge, Offset(left, y), Size(width, stroke))
     } else if (!visuals.simple) {
-        val stroke = if (visuals.lcd) 1.5.dp.toPx() else 1.dp.toPx()
+        val stroke = 1.dp.toPx()
         val inset = stroke / 2f
         drawRoundRect(
             visuals.edge,
@@ -965,6 +1005,7 @@ private fun DrawScope.drawField(
             style = Stroke(stroke),
         )
     }
+    lcd?.draw(this, origin, metrics.cell, visuals)
     val falling = snap.activeType
     if (falling != null) {
         for (cell in snap.ghost) {
@@ -972,8 +1013,7 @@ private fun DrawScope.drawField(
             paint(metrics, cell, falling, visuals, tiles, ghost = true)
         }
     }
-    val motion = dust.lastOrNull()
-    val remainingFall = motion?.remaining() ?: lineClear?.remainingFall(elapsed) ?: 0f
+    val remainingFall = lineClear?.remainingFall(elapsed) ?: 0f
     val rise = snap.survivalRise
     val riseOffset = if (rise != null && animateSurvival && survivalRiseElapsedMs < SURVIVAL_RISE_MS) {
         val remaining = (1.0 - survivalRiseElapsedMs / SURVIVAL_RISE_MS).toFloat()
@@ -985,7 +1025,7 @@ private fun DrawScope.drawField(
         voidFeedback?.drawTrails(this, origin, metrics.cell)
         var stackTop = dimensions.height + origin.y
         for (y in 0 until ROWS) {
-            val rowOffset = ((motion?.clear ?: lineClear)?.sourceDistance(y) ?: 0) * remainingFall
+            val rowOffset = (lineClear?.sourceDistance(y) ?: 0) * remainingFall
             val top = origin.y + (y - rowOffset) * metrics.cell + riseOffset
             for (x in 0 until COLS) {
                 val type = snap.cellAt(x, y) ?: continue
@@ -1007,8 +1047,16 @@ private fun DrawScope.drawField(
             paint(metrics, cell, falling, visuals, tiles, active = true, beat = frame?.blocks ?: 0f)
         }
     }
+    if (lcd != null && lcd.fillRows > 0) {
+        for (row in ROWS-lcd.fillRows until ROWS) for (col in 0 until COLS) {
+            val pos = origin + Offset(col*metrics.cell, row*metrics.cell)
+            drawRect(visuals.field, pos, Size(metrics.cell, metrics.cell))
+            block(pos.x, pos.y, metrics.cell, Piece.GARBAGE, visuals, null,
+                opacity = if (row == ROWS-lcd.fillRows) .95f else .45f)
+        }
+    }
     if (playing) {
-        snap.survival?.let { progress ->
+        survival?.let { progress ->
             val strength = survivalFlashStrength(progress, survivalRiseElapsedMs, animateSurvival)
             if (strength > 0f) {
                 drawSurvivalGlow(origin, dimensions, metrics.cell, visuals, strength)
@@ -1100,14 +1148,19 @@ internal fun DrawScope.block(
             }
         }
         visuals.lcd -> {
-            drawRect(color, origin, dimensions)
-            val inset = side * 0.18f
-            drawRect(
-                visuals.field.copy(alpha = color.alpha * 0.58f),
-                origin + Offset(inset, inset),
-                Size(side - 2 * inset, side - 2 * inset),
-                style = Stroke(side * 0.055f),
-            )
+            val sidePx = (cell * .9f).roundToInt().coerceAtLeast(1)
+            val rim = (cell * 2 / 30).roundToInt().coerceAtLeast(1)
+            val coreInset = (cell / 6).roundToInt().coerceAtLeast(rim + 1)
+            val left = (x + (cell - sidePx) / 2).roundToInt()
+            val top = (y + (cell - sidePx) / 2).roundToInt()
+            val ink = if (active) visuals.text.copy(alpha = opacity) else color
+            fun square(inset: Int, fill: Color) {
+                val width = (sidePx - inset * 2).toFloat()
+                if (width > 0) drawRect(fill, Offset((left + inset).toFloat(), (top + inset).toFloat()), Size(width, width))
+            }
+            square(0, ink)
+            square(rim, visuals.field.copy(alpha = opacity))
+            square(coreInset, ink)
         }
         tiles != null -> {
             // The atlas uses Piece order across columns, with the brighter falling pieces below.
@@ -1298,7 +1351,7 @@ private class BoardRef(var rules: GameConfig, var snap: GameSnapshot, var splitR
     var pieceVersion = 0L
 }
 
-private class LiveInput {
+internal class LiveInput {
     var left = false
     var right = false
     var soft = false
@@ -1308,6 +1361,14 @@ private class LiveInput {
     var ccw = false
     var hold = false
     private var recent = 0
+    private var bufferedShift = 0
+    private val direction: Int
+        get() = when {
+            left && right -> recent
+            left -> -1
+            right -> 1
+            else -> 0
+        }
     private var aimedCells = 0
     private var pendingCells = 0
 
@@ -1342,7 +1403,18 @@ private class LiveInput {
         discardActions()
     }
 
+    // Retain hold and rotation for the next piece. A drop must target a visible piece.
+    fun bufferClear(das: DasController, dtMs: Double, controls: ControlConfig) {
+        drag = null
+        hard = false
+        resetGestureDrop()
+        val dir = direction
+        if (dir != bufferedShift) bufferedShift = 0
+        if (das.advance(dir, dtMs, controls.dasMs, controls.arrMs) > 0) bufferedShift = dir
+    }
+
     fun discardActions() {
+        bufferedShift = 0
         drag = null
         resetGestureDrop()
         resetButtons()
@@ -1356,17 +1428,14 @@ private class LiveInput {
     }
 
     fun consume(das: DasController, dtMs: Double, controls: ControlConfig): FrameInput {
-        val direction = when {
-            left && right -> recent
-            left -> -1
-            right -> 1
-            else -> 0
-        }
-        val steps = if (drag != null) 0 else das.advance(direction, dtMs, controls.dasMs, controls.arrMs)
+        val dir = direction
+        val steps = if (drag != null) 0 else das.advance(dir, dtMs, controls.dasMs, controls.arrMs)
+            .coerceAtLeast(if (dir != 0 && dir == bufferedShift) 1 else 0)
+        bufferedShift = 0
         val softSteps = if (pendingCells > 0) 1 else 0
         if (softSteps == 1) pendingCells -= 1
         val frame = FrameInput(
-            shift = if (steps > 0) direction else 0,
+            shift = if (steps > 0) dir else 0,
             shiftSteps = steps,
             softDrop = soft,
             hardDrop = hard,
@@ -1422,7 +1491,7 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     start = change.position
                     gestureStart = start
                     gesturePieceVersion = board.pieceVersion
-                    flick = DownwardFlick(metrics.cell, change.uptimeMillis, dropSensitivity)
+                    flick = if (board.snap.activeType == null) null else DownwardFlick(metrics.cell, change.uptimeMillis, dropSensitivity)
                     lastX = change.position.x
                     lastY = change.position.y
                     steered = false

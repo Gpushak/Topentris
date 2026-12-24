@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +30,7 @@ import com.topentris.audio.Soundtrack
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun MusicPlayer(soundtrack: Soundtrack) {
+internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
     val visuals = LocalVisuals.current
     val shape = RoundedCornerShape(visuals.plateRadius)
     var playback by remember(soundtrack) { mutableStateOf(soundtrack.playback()) }
@@ -53,7 +50,8 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
         contentColor = visuals.keyText,
     )
     Column(
-        Modifier.fillMaxWidth().background(visuals.panel, shape).border(1.dp, visuals.edge, shape)
+        if (compact) Modifier.fillMaxWidth()
+        else Modifier.fillMaxWidth().background(visuals.panel, shape).border(1.dp, visuals.edge, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         val title = when {
@@ -61,16 +59,20 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
             playback.enabled -> "Нет доступных треков"
             else -> "Музыка выключена"
         }
-        Text(
-            title,
-            color = visuals.text,
-            fontFamily = visuals.displayFont,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Slider(
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                color = visuals.text,
+                fontFamily = visuals.displayFont,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (visuals.lcd) MiniMeter(playback.playing)
+        }
+        ThemedSlider(
             value = position.toFloat(),
             onValueChange = { seekPreview = it },
             onValueChangeFinished = {
@@ -99,7 +101,7 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
                 shape = shape,
                 colors = secondary,
             ) {
-                Icon(painterResource(R.drawable.ic_track_previous), "Предыдущий трек")
+                PlayerIcon(R.drawable.ic_track_previous, "Предыдущий трек")
             }
             FilledIconButton(
                 onClick = {
@@ -114,7 +116,7 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
                 ),
             ) {
                 val icon = if (playback.playing) R.drawable.ic_track_pause else R.drawable.ic_track_play
-                Icon(painterResource(icon), if (playback.playing) "Пауза музыки" else "Воспроизвести музыку")
+                PlayerIcon(icon, if (playback.playing) "Пауза музыки" else "Воспроизвести музыку")
             }
             FilledIconButton(
                 onClick = {
@@ -125,7 +127,7 @@ internal fun MusicPlayer(soundtrack: Soundtrack) {
                 shape = shape,
                 colors = secondary,
             ) {
-                Icon(painterResource(R.drawable.ic_track_next), "Следующий трек")
+                PlayerIcon(R.drawable.ic_track_next, "Следующий трек")
             }
         }
     }

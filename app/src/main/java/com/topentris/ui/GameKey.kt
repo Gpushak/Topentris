@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +69,7 @@ internal fun GameKey(
 ) {
     val visuals = LocalVisuals.current
     var pressed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val downState = rememberUpdatedState(onDown)
     val upState = rememberUpdatedState(onUp)
     val travel by animateDpAsState(if (pressed) 3.dp else 0.dp, tween(85), label = "key travel")
@@ -85,8 +89,16 @@ internal fun GameKey(
                 contentDescription = kind.description
                 role = Role.Button
                 if (!enabled) disabled()
-                if (drop) onClick {
+                if (enabled) onClick {
                     downState.value()
+                    if (kind == GameKeyKind.LEFT || kind == GameKeyKind.RIGHT || kind == GameKeyKind.DOWN) {
+                        scope.launch {
+                            // Let the input loop consume a single accessibility press.
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            upState.value()
+                        }
+                    }
                     true
                 }
             }
@@ -113,7 +125,7 @@ internal fun GameKey(
                             pressed -> visuals.keyPressed
                             else -> visuals.key
                         }
-                        listOf(lerp(color, Color.White, if (visuals.lcd) 0.12f else 0.04f), color)
+                        listOf(if (visuals.lcd) color else lerp(color, Color.White, 0.04f), color)
                     }
                 }
                 val lowered = travel.toPx()
@@ -173,10 +185,10 @@ internal fun GameKey(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Canvas(Modifier.size(if (kind.caption == null) 25.dp else 21.dp)) {
-                scale(size.width / 24f, pivot = Offset.Zero) { drawKeyIcon(kind, icon) }
+                if (visuals.lcd) pixelGlyph(keyGlyph(kind), icon) else scale(size.width / 24f, pivot = Offset.Zero) { drawKeyIcon(kind, icon) }
             }
             kind.caption?.let { caption ->
-                Text(caption, color = icon.copy(alpha = icon.alpha * 0.9f), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(caption, color = icon.copy(alpha = icon.alpha * 0.9f), fontSize = if (visuals.lcd) 13.sp else 10.sp, lineHeight = if (visuals.lcd) 14.sp else 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

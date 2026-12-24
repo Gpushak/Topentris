@@ -126,7 +126,8 @@ fun TopentrisApp(repository: SettingsRepository) {
         Surface(Modifier.fillMaxSize(), color = LocalVisuals.current.background) {
             val world = if (LocalVisuals.current.digital) remember { VoidWorld() } else null
             if (world != null) VoidBackground(world, soundtrack, settings.reducedVoidQuality)
-            CompositionLocalProvider(LocalWorld provides world) {
+            val lcdMusic = if (LocalVisuals.current.lcd) rememberLcdMusic(soundtrack) else null
+            CompositionLocalProvider(LocalWorld provides world, LocalLcdMusic provides lcdMusic) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     when (page) {
                         Page.LIBRARY -> LibraryScreen(packs, settings, onMenuBack) { id, builtIn ->

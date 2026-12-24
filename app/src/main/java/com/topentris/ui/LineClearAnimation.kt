@@ -8,16 +8,26 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import kotlin.math.round
 import com.topentris.game.COLS
 import com.topentris.game.ClearedRow
 import com.topentris.game.ROWS
 import com.topentris.game.VisualStyle
 
-private const val CLEAR_DURATION_NS = 160_000_000L
+internal const val CLEAR_DURATION_NS = 160_000_000L
 private const val SETTLE_DURATION_NS = 55_000_000L
 internal const val LINE_CLEAR_DURATION_NS = CLEAR_DURATION_NS + SETTLE_DURATION_NS
 
-internal class LineClearAnimation(clearedRows: List<ClearedRow>, prikolMode: Boolean) {
+private const val LCD_STEP_NS = CLEAR_DURATION_NS / 2
+internal fun lcdClearStep(elapsed: Long) = (elapsed / LCD_STEP_NS).toInt()
+
+// The inner four columns flash first, followed by three on each side.
+internal fun lcdColumnStep(column: Int) = if (column in COLS / 2 - 2 until COLS / 2 + 2) 0 else 1
+
+internal class LineClearAnimation(
+    clearedRows: List<ClearedRow>,
+    prikolMode: Boolean,
+) {
     private val visibleRows = clearedRows.filter { it.y in 0 until ROWS }
     private val removedRows = clearedRows.map { it.y }.toSet()
     private val sourceDistances = IntArray(ROWS)
@@ -61,7 +71,7 @@ internal class LineClearAnimation(clearedRows: List<ClearedRow>, prikolMode: Boo
                 VisualStyle.DIGITAL_VOID -> whiteClear(row, start, cell, progress, visuals)
                 VisualStyle.SIMPLE -> squeeze(row, start, cell, progress, visuals)
                 VisualStyle.NEON -> pulse(row, start, cell, progress, visuals, tiles)
-                VisualStyle.OLIVE_LCD -> afterglow(row, start, cell, progress, visuals)
+                VisualStyle.OLIVE_LCD -> afterglow(row, start, cell, lcdClearStep(elapsed), visuals)
             }
         }
         burst?.draw(this, progress, origin, cell)
@@ -126,35 +136,19 @@ private fun DrawScope.afterglow(
     row: ClearedRow,
     start: Offset,
     cell: Float,
-    progress: Float,
+    phase: Int,
     visuals: Visuals,
 ) {
-    val opacity = when {
-        progress < 0.38f -> 0.93f
-        progress < 0.65f -> 0.55f
-        progress < 0.86f -> 0.26f
-        else -> 0.1f * (1f - progress) / 0.14f
-    }
     row.pieces.forEachIndexed { col, piece ->
+        val age = phase - lcdColumnStep(col)
         val x = start.x + col * cell
-        if (progress < 0.13f) {
-            block(x, start.y, cell, piece, visuals, tiles = null)
-        } else {
-            val color = visuals.piece(piece)
-            drawRect(
-                color.copy(alpha = opacity),
-                Offset(x + cell * 0.085f, start.y + cell * 0.085f),
-                Size(cell * 0.83f, cell * 0.83f),
-                style = Stroke(cell * 0.033f),
-            )
-            if (progress < 0.65f) {
-                drawRect(
-                    color.copy(alpha = opacity * 0.45f),
-                    Offset(x + cell * 0.23f, start.y + cell * 0.23f),
-                    Size(cell * 0.54f, cell * 0.54f),
-                    style = Stroke(cell * 0.033f),
-                )
-            }
+        if (age < 0) {
+            block(x, start.y, cell, piece, visuals, null)
+        } else if (age == 0) {
+            val height = round(cell * 11 / 30)
+            val width = round(cell * .9f)
+            drawRect(visuals.text, Offset(round(x + (cell-width)/2), round(start.y + (cell-height)/2)),
+                Size(width, height))
         }
     }
 }

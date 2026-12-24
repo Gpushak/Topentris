@@ -55,6 +55,10 @@ data class SurvivalRecord(val elapsedMs: Long, val score: Int)
 private val survivalRanking = compareByDescending<SurvivalRecord> { it.elapsedMs }
     .thenByDescending { it.score }
 
+// An equal result follows earlier entries. When the top five are unchanged, no row is new.
+internal fun insertedPlace(before: List<Int>, after: List<Int>, score: Int): Int? =
+    if (after == before) null else after.lastIndexOf(score).takeIf { it >= 0 }?.plus(1)
+
 class SettingsRepository(private val context: Context) {
     val settings = settingsFor(GameMode.FREE)
     val zenSettings = settingsFor(GameMode.ZEN)
@@ -177,7 +181,7 @@ class SettingsRepository(private val context: Context) {
             val before = prefs.scores(key)
             val after = (before + score).sortedDescending().take(5)
             prefs[key] = after.joinToString(",")
-            place = if (after != before) after.indexOf(score) + 1 else null
+            place = insertedPlace(before, after, score)
         }
         return place
     }

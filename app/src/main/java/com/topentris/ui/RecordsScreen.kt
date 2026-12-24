@@ -1,5 +1,8 @@
 package com.topentris.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +29,14 @@ import com.topentris.game.Preset
 import java.math.BigDecimal
 
 @Composable
-fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> Unit) {
+fun RecordsScreen(
+    mode: GameMode,
+    repository: SettingsRepository,
+    recent: Int? = null,
+    recentPreset: Preset? = null,
+    recentPrikol: Boolean = false,
+    onBack: () -> Unit,
+) {
     val visuals = LocalVisuals.current
     val records by repository.records.collectAsState(initial = Records())
     Column(
@@ -36,8 +46,11 @@ fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> 
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         val title = if (mode != GameMode.FREE) "Рекорды · ${mode.title}" else "Рекорды"
-        Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        if (visuals.lcd) LcdPanorama("Рекорды", mode.title)
+        else Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         val subtitle = if (mode != GameMode.FREE) "Топ-5" else "Топ-5 по пресетам и режиму"
+        if (visuals.lcd && mode == GameMode.SURVIVAL)
+            Text("Сначала время, затем очки", color = visuals.muted)
         Text(subtitle, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.height(18.dp))
         if (mode == GameMode.ZEN) {
@@ -45,21 +58,21 @@ fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> 
                 Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
             }
             records.zen.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatZenTempo(record.fallMs))
+                RecordRow(index + 1, record.score, formatZenTempo(record.fallMs), recent == index+1)
             }
         } else if (mode == GameMode.BLITZ) {
             if (records.blitz.isEmpty()) {
                 Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
             }
             records.blitz.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatBlitzSpeed(record.speed))
+                RecordRow(index + 1, record.score, formatBlitzSpeed(record.speed), recent == index+1)
             }
         } else if (mode == GameMode.SURVIVAL) {
             if (records.survival.isEmpty()) {
                 Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
             }
             records.survival.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true))
+                RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true), recent == index+1)
             }
             if (records.legacySurvival.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
@@ -67,9 +80,10 @@ fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> 
             }
         } else {
             Preset.entries.forEach { preset ->
-                RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty())
+                RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty(),
+                    recent.takeIf { !recentPrikol && recentPreset == preset })
             }
-            RecordGroup(PrikolModeTitle, records.prikol)
+            RecordGroup(PrikolModeTitle, records.prikol, recent.takeIf { recentPrikol })
         }
         Spacer(Modifier.height(20.dp))
         Plate(label = "Назад", onClick = onBack)
@@ -77,7 +91,7 @@ fun RecordsScreen(mode: GameMode, repository: SettingsRepository, onBack: () -> 
 }
 
 @Composable
-private fun RecordGroup(title: String, scores: List<Int>) {
+private fun RecordGroup(title: String, scores: List<Int>, recent: Int? = null) {
     val visuals = LocalVisuals.current
     Text(
         title,
@@ -90,12 +104,28 @@ private fun RecordGroup(title: String, scores: List<Int>) {
         Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
         return
     }
-    scores.forEachIndexed { index, score -> RecordRow(index + 1, score) }
+    scores.forEachIndexed { index, score -> RecordRow(index + 1, score, highlight = recent == index+1) }
 }
 
 @Composable
-private fun RecordRow(place: Int, score: Int, detail: String? = null) {
+private fun RecordRow(place: Int, score: Int, detail: String? = null, highlight: Boolean = false) {
     val visuals = LocalVisuals.current
+    if (visuals.lcd) {
+        val ink = if (highlight) visuals.onAccent else visuals.text
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .background(if (highlight) visuals.accent else visuals.key)
+            .border(1.dp, visuals.edge).padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(place.toString(), color = ink)
+            if (place == 1) PixelIcon(Glyph.CUP, ink)
+            if (highlight) PixelIcon(Glyph.RIGHT, ink)
+            if (detail != null) Text(detail, color = ink, fontSize = 15.sp)
+            Text(formatScore(score), Modifier.weight(1f), color = ink, fontSize = 17.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -103,7 +133,7 @@ private fun RecordRow(place: Int, score: Int, detail: String? = null) {
         Text(place.toString(), color = visuals.muted, fontFamily = FontFamily.Monospace)
         if (detail != null) Text(detail, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.weight(1f))
-        Text(formatScore(score), color = visuals.text, fontFamily = FontFamily.Monospace, fontSize = 16.sp)
+        Text(formatScore(score), color = visuals.text, fontFamily = visuals.scoreFont, fontSize = 16.sp)
     }
 }
 

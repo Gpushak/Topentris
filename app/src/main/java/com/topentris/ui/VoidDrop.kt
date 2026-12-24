@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.topentris.game.Cell
 
+internal const val DROP_TRAIL_MS = 240f
+
 /** One continuous gradient, clipped to the area swept above each column of the piece. */
 internal class VoidDrop(cells: List<Cell>, private val distance: Int) {
     val heads = cells.groupBy { it.x }.values.map { column -> column.minBy { it.y } }
@@ -18,9 +20,9 @@ internal class VoidDrop(cells: List<Cell>, private val distance: Int) {
     private val top = heads.minOf { it.y } - distance
     private val bottom = heads.maxOf { it.y }
     var age by mutableFloatStateOf(0f)
-    val expired get() = age >= 240f
+    val expired get() = age >= DROP_TRAIL_MS
     val opacity: Float get() {
-        val remaining = (1f - age / 240f).coerceIn(0f, 1f)
+        val remaining = (1f - age / DROP_TRAIL_MS).coerceIn(0f, 1f)
         return .54f * remaining * remaining
     }
 

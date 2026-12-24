@@ -2,12 +2,13 @@ package com.topentris.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,10 +47,12 @@ fun MenuScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = if (visuals.lcd) 0.dp else 24.dp, vertical = if (visuals.lcd) 12.dp else 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        if (visuals.simple) {
+        if (visuals.lcd) {
+            LcdPanorama("TOPENTRIS", "Классика с настраиваемыми правилами", large = true)
+        } else if (visuals.simple) {
             Text(
                 text = "ТОПЕНТРИС",
                 color = visuals.text,
@@ -63,18 +65,20 @@ fun MenuScreen(
         } else {
             MenuMarquee(visuals)
         }
-        Spacer(Modifier.height(36.dp))
-        if (onContinue != null) {
-            Plate(label = "Продолжить", accent = true, onClick = onContinue)
+        Spacer(Modifier.height(if (visuals.lcd) 16.dp else 36.dp))
+        Column(Modifier.padding(horizontal = if (visuals.lcd) 24.dp else 0.dp)) {
+            if (onContinue != null) {
+                Plate(label = "Продолжить", accent = true, onClick = onContinue)
+                Spacer(Modifier.height(12.dp))
+            }
+            Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
             Spacer(Modifier.height(12.dp))
+            Plate(label = "Музыкальная библиотека", onClick = onLibrary)
+            Spacer(Modifier.height(10.dp))
+            Plate(label = "Настройки", onClick = onSettings)
+            Spacer(Modifier.height(24.dp))
+            MusicPlayer(soundtrack)
         }
-        Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
-        Spacer(Modifier.height(12.dp))
-        Plate(label = "Музыкальная библиотека", onClick = onLibrary)
-        Spacer(Modifier.height(10.dp))
-        Plate(label = "Настройки", onClick = onSettings)
-        Spacer(Modifier.height(24.dp))
-        MusicPlayer(soundtrack)
     }
 }
 
@@ -92,7 +96,7 @@ fun ModeSelectionScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 24.dp, vertical = if (visuals.lcd) 12.dp else 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text("Выбор режима", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -103,7 +107,7 @@ fun ModeSelectionScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconPlate(R.drawable.ic_records, "Рекорды · ${mode.title}", Modifier.width(60.dp)) {
+                IconPlate(R.drawable.ic_records, "Рекорды · ${mode.title}", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
                     onRecords(mode)
                 }
                 Plate(
@@ -114,11 +118,11 @@ fun ModeSelectionScreen(
                     onClick = { onPlay(mode) },
                 )
                 if (mode == GameMode.SURVIVAL) {
-                    IconPlate(R.drawable.ic_info, "О режиме «${mode.title}»", Modifier.width(60.dp)) {
+                    IconPlate(R.drawable.ic_info, "О режиме «${mode.title}»", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
                         showingSurvivalInfo = true
                     }
                 } else {
-                    IconPlate(R.drawable.ic_rules, "Настройки · ${mode.title}", Modifier.width(60.dp)) {
+                    IconPlate(R.drawable.ic_rules, "Настройки · ${mode.title}", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
                         onRules(mode)
                     }
                 }
@@ -144,11 +148,7 @@ internal val GameMode.title: String
 
 @Composable
 private fun MenuMarquee(visuals: Visuals) {
-    val shape = RoundedCornerShape(14.dp)
-    val frame = if (visuals.lcd) Modifier.background(visuals.panel, shape)
-        .border(1.dp, visuals.edge, shape).padding(7.dp)
-        .background(visuals.field, RoundedCornerShape(9.dp)).padding(15.dp)
-    else Modifier.padding(vertical = 12.dp)
+    val frame = Modifier.padding(vertical = 12.dp)
     Column(Modifier.fillMaxWidth().then(frame), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GameWordmark(visuals, Modifier.fillMaxWidth(), large = true)
         Text("Классика с настраиваемыми правилами", color = visuals.muted,
@@ -160,8 +160,19 @@ private fun MenuMarquee(visuals: Visuals) {
 internal fun GameWordmark(visuals: Visuals, modifier: Modifier, large: Boolean = false) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("TOPENTRIS", color = visuals.text, fontFamily = visuals.displayFont,
-                fontSize = if (large) 33.sp else 20.sp, fontWeight = FontWeight.Bold)
+            val logoSize = if (large) 33.sp else 20.sp
+            if (visuals.digital) {
+                BoxWithConstraints(Modifier.weight(1f).padding(end = 8.dp)) {
+                    // TOPENTRIS in Unbounded Bold spans just over seven em.
+                    val limit = with(LocalDensity.current) { (maxWidth / 7.4f).toSp() }
+                    Text("TOPENTRIS", color = visuals.text, fontFamily = visuals.logoFont,
+                        fontSize = minOf(logoSize.value, limit.value).sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.sp, maxLines = 1)
+                }
+            } else {
+                Text("TOPENTRIS", color = visuals.text, fontFamily = visuals.logoFont,
+                    fontSize = logoSize, fontWeight = FontWeight.Bold)
+            }
             if (large) {
                 Canvas(Modifier.size(width = 28.dp, height = 17.dp)) {
                     val unit = size.height / 2

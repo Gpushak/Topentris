@@ -1,6 +1,12 @@
 package com.topentris.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -17,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -500,8 +505,17 @@ private fun RuleBlock(title: String, hint: String, content: @Composable () -> Un
     content()
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) {
+    if (LocalVisuals.current.lcd) {
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { content() }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -519,10 +533,11 @@ private fun ChoiceChip(text: String, selected: Boolean, modifier: Modifier = Mod
         text = text,
         color = if (selected) visuals.onAccent else if (visuals.lcd) visuals.keyText else visuals.text,
         fontSize = 14.sp,
-        maxLines = 1,
+        maxLines = if (visuals.lcd) 2 else 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(if (visuals.lcd) 0.dp else 8.dp))
+            .then(if (visuals.lcd) Modifier.border(1.dp, visuals.edge) else Modifier)
             .background(if (selected) visuals.accent else visuals.key)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -541,7 +556,15 @@ private fun ToggleRow(label: String, hint: String? = null, checked: Boolean, onC
             Text(label, color = visuals.text, fontSize = 16.sp)
             if (hint != null) Text(hint, color = visuals.muted, fontSize = 12.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChecked)
+        if (visuals.lcd) {
+            Box(Modifier.size(52.dp, 48.dp).semantics { contentDescription = label }.toggleable(checked, role = Role.Switch, onValueChange = onChecked),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(50.dp, 24.dp).background(if (checked) visuals.accent else visuals.edge).padding(3.dp),
+                    contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Box(Modifier.size(20.dp, 18.dp).background(visuals.field))
+                }
+            }
+        } else Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
@@ -559,7 +582,8 @@ private fun SliderRow(
     Text(title, color = visuals.text, fontSize = 15.sp, modifier = Modifier.padding(top = 14.dp))
     Text(valueLabel, color = visuals.accent, fontSize = 13.sp)
     if (hint != null) Text(hint, color = visuals.muted, fontSize = 12.sp)
-    Slider(
+    ThemedSlider(
+        modifier = Modifier.semantics { contentDescription = title },
         value = value.toFloat(),
         onValueChange = { onChange(if (steps == 0) it.toInt() else it.roundToInt()) },
         valueRange = range,

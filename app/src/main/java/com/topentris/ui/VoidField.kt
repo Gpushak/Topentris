@@ -56,9 +56,9 @@ internal fun DrawScope.voidEdge(origin: Offset, bounds: Size, frame: VoidFrame?)
     drawLine(ink,origin+Offset(0f,bounds.height),origin+Offset(bounds.width,bounds.height),line)
 }
 
-internal class VoidDust(val clear: LineClearAnimation, rows: List<ClearedRow>) {
+internal class VoidDust(rows: List<ClearedRow>) {
     var elapsed by mutableLongStateOf(0L)
-    var settling = true
+    val particleAgeMs get() = (elapsed - CLEAR_DURATION_NS) / 1e6f
     private val random = Random(rows.hashCode())
     private val particles = FloatArray(rows.size*COLS*120*6)
     init {
@@ -75,13 +75,8 @@ internal class VoidDust(val clear: LineClearAnimation, rows: List<ClearedRow>) {
             particles[i+5] = .018f+.045f*random.nextFloat()
         }
     }
-    fun remaining(): Float {
-        if (!settling) return 0f
-        val t = ((elapsed-160_000_000L)/180_000_000f).coerceIn(0f,1f)
-        return 1-t*t*(3-2*t)
-    }
     fun draw(scope: DrawScope, origin: Offset, cell: Float) = with(scope) {
-        val age = elapsed/1e6f-160f
+        val age = particleAgeMs
         if (age < 0f) return@with
         for (i in particles.indices step 6) {
             val t = age/particles[i+4]
