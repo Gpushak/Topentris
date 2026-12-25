@@ -52,6 +52,8 @@ import com.topentris.game.ScoreTable
 import com.topentris.game.Settings
 import com.topentris.game.SettingsState
 import com.topentris.game.VisualStyle
+import com.topentris.game.VoidQuality
+import com.topentris.game.VoidFps
 import com.topentris.game.ZenTempo
 import kotlin.math.roundToInt
 
@@ -130,15 +132,23 @@ fun SettingsScreen(
                 }
             }
             if (settings.visualStyle == VisualStyle.DIGITAL_VOID) {
-                Text("Качество фона Digital Void", color = visuals.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceChip("Полное", !settings.reducedVoidQuality, Modifier.weight(1f)) {
-                        edit { it.copy(reducedVoidQuality = false) }
-                    }
-                    ChoiceChip("Пониженное", settings.reducedVoidQuality, Modifier.weight(1f)) {
-                        edit { it.copy(reducedVoidQuality = true) }
+                Text("Качество фона Digital Void", Modifier.padding(top = 12.dp, bottom = 6.dp), color = visuals.text)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VoidQuality.entries.forEach { quality ->
+                        ChoiceChip("${quality.title} · ${quality.stars / 1024}К", settings.voidQuality == quality,
+                            Modifier.fillMaxWidth()) {
+                            edit { it.copy(voidQuality = quality) }
+                        }
                     }
                 }
+                SliderRow(
+                    title = "Максимальный FPS фона",
+                    valueLabel = "${settings.voidMaxFps} FPS",
+                    hint = "Снизьте для экономии заряда. На управление не влияет.",
+                    value = settings.voidMaxFps,
+                    range = VoidFps.range.first.toFloat()..VoidFps.range.last.toFloat(),
+                    steps = VoidFps.range.last - VoidFps.range.first - 1,
+                ) { fps -> edit { it.copy(voidMaxFps = fps) } }
             }
             ToggleRow(
                 label = "Всплывающие очки",
@@ -394,7 +404,7 @@ private fun SettingsPage(title: String, content: @Composable SettingsSections.()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle(title)
         Spacer(Modifier.height(16.dp))
         sections.content()
     }
@@ -533,7 +543,7 @@ private fun ChoiceChip(text: String, selected: Boolean, modifier: Modifier = Mod
         text = text,
         color = if (selected) visuals.onAccent else if (visuals.lcd) visuals.keyText else visuals.text,
         fontSize = 14.sp,
-        maxLines = if (visuals.lcd) 2 else 1,
+        maxLines = if (visuals.lcd || visuals.digital) 2 else 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(if (visuals.lcd) 0.dp else 8.dp))
@@ -554,7 +564,8 @@ private fun ToggleRow(label: String, hint: String? = null, checked: Boolean, onC
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label, color = visuals.text, fontSize = 16.sp)
-            if (hint != null) Text(hint, color = visuals.muted, fontSize = 12.sp)
+            if (hint != null) Text(hint, color = visuals.muted, fontSize = 12.sp,
+                lineHeight = if (visuals.digital) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
         }
         if (visuals.lcd) {
             Box(Modifier.size(52.dp, 48.dp).semantics { contentDescription = label }.toggleable(checked, role = Role.Switch, onValueChange = onChecked),
@@ -564,7 +575,8 @@ private fun ToggleRow(label: String, hint: String? = null, checked: Boolean, onC
                     Box(Modifier.size(20.dp, 18.dp).background(visuals.field))
                 }
             }
-        } else Switch(checked = checked, onCheckedChange = onChecked)
+        } else if (visuals.digital) VoidCapsule(label, checked, change = onChecked)
+        else Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 

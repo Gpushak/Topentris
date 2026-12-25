@@ -5,15 +5,21 @@ uniform vec4 shape; // previous, current, transition, density
 uniform vec4 sound; // kick, bass, snare, hats
 uniform vec4 lens; // camera, rotation, zoom, light
 uniform vec4 eventData; // burst, warp, collapse, melody
+uniform vec4 rotations; // cos/sin for XY, YZ
+uniform vec3 rotationGain; // cos/sin for XZ, profile brightness
 varying float glow;
+#ifdef WARP
 varying float streak;
 varying vec2 axis;
+#endif
 const float tau=6.2831853;
-mat2 turn(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+// Avoid in-place swizzled matrix multiplication, miscompiled by SwiftShader.
+vec2 turn(vec2 v,vec2 cs){
+    return vec2(v.x*cs.x+v.y*cs.y,v.y*cs.x-v.x*cs.y);
+}
 vec3 pattern(float mode,float t,vec4 q){
     float u=q.x,v=q.y,w=q.z,h=q.w;
     float a=tau*u;
-    float r=sqrt(v);
     float k=eventData.w;
     if(mode<0.5){
         float z=fract(v+t*.086);
@@ -22,6 +28,7 @@ vec3 pattern(float mode,float t,vec4 q){
         return vec3(wall*vec2(cos(a),sin(a)),z*6.-2.85);
     }
     if(mode<1.5){
+        float r=sqrt(v);
         a=floor(u*5.)*tau/5.+r*5.8+t*.21+(w-.5)*(.19+.8*h*h);
         return vec3(2.35*r*vec2(cos(a),sin(a)),(h-.5)*(.13+.4*(1.-r)));
     }
@@ -48,24 +55,35 @@ vec3 pattern(float mode,float t,vec4 q){
 void main(){
     float t=clockData.x;
     vec4 q=fract(seed+vec4(clockData.w*.137,0.,0.,0.));
-    vec3 p=pattern(shape.y,t,q);
-    if(shape.z<1.)p=mix(pattern(shape.x,t,q),p,shape.z);
-    float warp=eventData.y;
-    p.xy*=turn(.16*t+lens.y*3.);
-    p.yz*=turn(.34*sin(.25*t)+.83*(lens.x-.5));
-    p.xz*=turn(.25*cos(t*.21));
+    if(q.w>shape.w){
+        gl_Position=vec4(3.,3.,0.,1.);
+        gl_PointSize=1.;
+        return;
+    }
+    vec3 p;
+    if(shape.z<=0.)p=pattern(shape.x,t,q);
+    else if(shape.z>=1. || shape.x==shape.y)p=pattern(shape.y,t,q);
+    else p=mix(pattern(shape.x,t,q),pattern(shape.y,t,q),shape.z);
+    p.xy=turn(p.xy,rotations.xy);
+    p.yz=turn(p.yz,rotations.zw);
+    p.xz=turn(p.xz,rotationGain.xy);
     p*=1.+.12*sound.x+.12*sound.y;
     p*=1.-.92*eventData.z;
-    p+=eventData.x*normalize(seed.xyz-.5)*(.6+2.6*q.w);
-    p.z+=warp*2.*q.w;
+    if(eventData.x!=0.)p+=eventData.x*normalize(seed.xyz-.5)*(.6+2.6*q.w);
+#ifdef WARP
+    p.z+=eventData.y*2.*q.w;
+#endif
     float z=3.25-p.z-.8*lens.z;
     vec2 uv=p.xy*1.48/max(.2,z);
     uv.x/=clockData.y;
     gl_Position=vec4(uv,0.,1.);
     float intensity=smoothstep(.2,1.,z)*(1.-smoothstep(4.,6.,z));
-    glow=intensity*(.16+.68*q.w*q.w)*(.65+lens.w+sound.z*.42+sound.w*q.x*.55);
+    glow=rotationGain.z*intensity*(.16+.68*q.w*q.w)*(.65+lens.w+sound.z*.42+sound.w*q.x*.55);
+    gl_PointSize=clamp(clockData.z*(.45+q.z*q.z*1.7)*2.8/max(z,.5),1.,clockData.z*3.);
+#ifdef WARP
     axis=normalize(uv+vec2(.00001));
-    streak=1.+warp*6.;
-    gl_PointSize=clamp(clockData.z*(.45+q.z*q.z*1.7)*2.8/max(z,.5),1.,clockData.z*3.)*streak;
-    if(q.w>shape.w || z<.2)gl_Position=vec4(3.,3.,0.,1.);
+    streak=1.+eventData.y*6.;
+    gl_PointSize*=streak;
+#endif
+    if(z<.2)gl_Position=vec4(3.,3.,0.,1.);
 }

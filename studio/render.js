@@ -1,4 +1,4 @@
-// WebGL and GLES consume the same five vec4 uniforms, in the same order.
+// WebGL and GLES share the frame data and the three camera rotations.
 export function index(keys, ms) {
   let lo = 0,
     hi = keys.length
@@ -81,7 +81,9 @@ export async function renderer(sky, field) {
     [gl.FRAGMENT_SHADER, 'space.frag'],
   ]) {
     const shader = gl.createShader(type)
-    gl.shaderSource(shader, await (await fetch('/files/' + file)).text())
+    // Studio keeps a single program supporting both round points and warp streaks.
+    const source = await (await fetch('/files/' + file)).text()
+    gl.shaderSource(shader, '#define WARP\n' + source)
     gl.compileShader(shader)
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
       throw Error(gl.getShaderInfoLog(shader))
@@ -94,6 +96,8 @@ export async function renderer(sky, field) {
   const loc = ['clockData', 'shape', 'sound', 'lens', 'eventData'].map((n) =>
     gl.getUniformLocation(program, n),
   )
+  const rotations = gl.getUniformLocation(program, 'rotations')
+  const rotationGain = gl.getUniformLocation(program, 'rotationGain')
   const data = new Float32Array(65536 * 4)
   let seed = 31
   for (let i = 0; i < data.length; i++) {
@@ -119,6 +123,11 @@ export async function renderer(sky, field) {
     const d = frame(score, ms, w / h, h / 930)
     gl.clear(gl.COLOR_BUFFER_BIT)
     loc.forEach((l, i) => gl.uniform4fv(l, d.slice(i * 4, i * 4 + 4)))
+    const xy = 0.16 * d[0] + d[13] * 3
+    const yz = 0.34 * Math.sin(0.25 * d[0]) + 0.83 * (d[12] - 0.5)
+    const xz = 0.25 * Math.cos(d[0] * 0.21)
+    gl.uniform4f(rotations, Math.cos(xy), Math.sin(xy), Math.cos(yz), Math.sin(yz))
+    gl.uniform3f(rotationGain, Math.cos(xz), Math.sin(xz), 1)
     gl.drawArrays(gl.POINTS, 0, 65536)
     if (field.hidden) return
     c.clearRect(0, 0, w, h)

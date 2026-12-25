@@ -102,7 +102,14 @@ internal fun GameKey(
                     true
                 }
             }
+            .then(if (visuals.digital) Modifier.voidGlass(pressed = pressed, radius = 12.dp, disabled = !enabled) else Modifier)
             .drawWithCache {
+                if (visuals.digital) {
+                    val silver = Brush.verticalGradient(listOf(Color.White, Color(0xFFB8B8B8)))
+                    return@drawWithCache onDrawBehind {
+                        if (drop) drawRect(silver, alpha = if (pressed) .68f else .94f)
+                    }
+                }
                 val depth = if (enabled) 4.dp.toPx() else 2.dp.toPx()
                 val faceHeight = (size.height - depth).coerceAtLeast(0f)
                 val radius = CornerRadius(if (visuals.simple) 11.dp.toPx() else visuals.plateRadius.toPx())
@@ -180,7 +187,7 @@ internal fun GameKey(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.offset(y = travel - 2.dp),
+            modifier = Modifier.offset(y = if (visuals.digital) travel / 2 else travel - 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

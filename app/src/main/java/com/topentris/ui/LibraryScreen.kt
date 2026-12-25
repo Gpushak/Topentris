@@ -222,7 +222,8 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                 colors=OutlinedTextFieldDefaults.colors(focusedTextColor=colors.text,unfocusedTextColor=colors.text,
                     focusedLabelColor=colors.text,unfocusedLabelColor=colors.muted,cursorColor=colors.text))
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Checkbox(pack.shuffle,{draft=pack.copy(shuffle=it)},enabled=enabled)
+                if (colors.digital) VoidCapsule("В случайном порядке",pack.shuffle,enabled) { draft=pack.copy(shuffle=it) }
+                else Checkbox(pack.shuffle,{draft=pack.copy(shuffle=it)},enabled=enabled)
                 Text("В случайном порядке",color=colors.text)
             }
             Row {
@@ -230,7 +231,7 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                 action("Анализировать всё",pack.songs.isNotEmpty()) { analyze(pack,pack.songs) }
             }
             Text("Треков · ${pack.songs.size}   /   Анализ для Digital Void по желанию",color=colors.muted,fontSize=12.sp)
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f).voidGlass(panel=true), contentPadding=PaddingValues(if(colors.digital) 8.dp else 0.dp)) {
                 itemsIndexed(pack.songs,key={_,s->s}) { i,name ->
                     val file=File(pack.dir,name)
                     val ready=File(file.path+".json").exists()

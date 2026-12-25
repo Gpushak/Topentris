@@ -54,7 +54,7 @@ internal val VisualStyle.title: String
         VisualStyle.DIGITAL_VOID -> "Digital Void"
         VisualStyle.SIMPLE -> "Простой"
         VisualStyle.NEON -> "Ночной неон"
-        VisualStyle.OLIVE_LCD -> "Оливковый ЖК"
+        VisualStyle.OLIVE_LCD -> "Ретро"
     }
 
 internal class Visuals(
@@ -80,7 +80,7 @@ internal class Visuals(
     val digital = style == VisualStyle.DIGITAL_VOID
     val simple = style == VisualStyle.SIMPLE
     val plateRadius = when (style) {
-        VisualStyle.DIGITAL_VOID -> 8.dp
+        VisualStyle.DIGITAL_VOID -> 15.dp
         VisualStyle.SIMPLE -> 12.dp
         VisualStyle.NEON -> 7.dp
         VisualStyle.OLIVE_LCD -> 0.dp
@@ -161,9 +161,9 @@ private val Simple = Visuals(
 private val Digital = Visuals(
     style = VisualStyle.DIGITAL_VOID,
     background = Color.Black,
-    panel = Color(0xE0131313),
-    field = Color(0xB3000000),
-    grid = Color(0x2EFFFFFF),
+    panel = Color(0xF2151515),
+    field = Color(0xD9000000),
+    grid = Color(0x28FFFFFF),
     accent = Color.White,
     onAccent = Color.Black,
     text = Color.White,
@@ -237,7 +237,7 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
         surface = visuals.panel,
         onSurface = visuals.text,
     )
-    val scheme = if (visuals.lcd) {
+    val scheme = if (visuals.lcd || visuals.digital) {
         baseScheme.copy(
             secondaryContainer = visuals.field,
             onSecondaryContainer = visuals.text,

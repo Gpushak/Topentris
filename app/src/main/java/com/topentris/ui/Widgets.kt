@@ -60,9 +60,9 @@ fun Plate(
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            val color = if (accent) visuals.onAccent else visuals.text
+            val color = if (accent && !visuals.digital) visuals.onAccent else visuals.text
             if (visuals.lcd && !centered) menuGlyph(label)?.let { PixelIcon(it, color) }
-            Text(label, color = color, fontSize = if (visuals.lcd) 17.sp else 18.sp,
+            Text(label, color = color, fontSize = if (visuals.digital || visuals.lcd) 17.sp else 18.sp,
                 fontWeight = if (visuals.digital) FontWeight.Bold else FontWeight.Medium)
         }
     }
@@ -98,16 +98,20 @@ private fun PlateSurface(
     val visuals = LocalVisuals.current
     val shape = RoundedCornerShape(visuals.plateRadius)
     val interaction = remember { MutableInteractionSource() }
-    val pressed = visuals.lcd && interaction.collectIsPressedAsState().value
+    val pressed = (visuals.digital || visuals.lcd) && interaction.collectIsPressedAsState().value
     Box(
         modifier
             .fillMaxWidth()
             .then(if (visuals.lcd) Modifier.background(visuals.keyBase).padding(bottom = 3.dp).offset(y = if (pressed) 3.dp else 0.dp) else Modifier)
-            .clip(shape)
-            .background(if (accent) visuals.accent else if (visuals.lcd) visuals.key else visuals.panel)
-            .then(if (!visuals.simple && !accent) Modifier.border(1.dp, visuals.edge, shape) else Modifier)
+            .then(if (visuals.digital) Modifier.voidGlass(accent, pressed) else Modifier
+                .clip(shape)
+                .background(if (accent) visuals.accent else if (visuals.lcd) visuals.key else visuals.panel)
+                .then(if (!visuals.simple && !accent) Modifier.border(1.dp, visuals.edge, shape) else Modifier))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(vertical = if (visuals.lcd) 14.dp else 16.dp, horizontal = if (visuals.lcd) 9.dp else 18.dp),
+            .padding(
+                vertical = if (visuals.digital) 12.dp else if (visuals.lcd) 14.dp else 16.dp,
+                horizontal = if (visuals.digital) 12.dp else if (visuals.lcd) 9.dp else 18.dp,
+            ),
         contentAlignment = alignment,
     ) {
         content()
@@ -122,13 +126,13 @@ fun Section(
     content: @Composable () -> Unit,
 ) {
     val visuals = LocalVisuals.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().voidGlass(panel = true)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .then(if (visuals.lcd) Modifier.background(visuals.key).border(1.dp, visuals.edge) else Modifier)
-                .then(if (visuals.lcd) Modifier.clickable(onClick = onToggle) else Modifier.tap(onToggle))
-                .padding(horizontal = if (visuals.lcd) 12.dp else 0.dp)
+                .then(if (visuals.lcd || visuals.digital) Modifier.clickable(role = Role.Button, onClick = onToggle) else Modifier.tap(onToggle))
+                .padding(horizontal = if (visuals.lcd || visuals.digital) 12.dp else 0.dp)
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -144,8 +148,18 @@ fun Section(
             )
             Text(text = if (expanded) "–" else "+", color = visuals.text, fontSize = 20.sp)
         }
-        if (expanded) content()
+        if (expanded) {
+            if (visuals.digital) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { content() }
+            else content()
+        }
     }
+}
+
+@Composable
+internal fun ScreenTitle(title: String) {
+    val visuals = LocalVisuals.current
+    Text(title, color = visuals.text, fontSize = if (visuals.digital) 22.sp else 28.sp,
+        fontFamily = if (visuals.digital) visuals.logoFont else null, fontWeight = FontWeight.Bold)
 }
 
 internal const val PrikolModeTitle = "Режим Прикола"

@@ -32,7 +32,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
     val visuals = LocalVisuals.current
-    val shape = RoundedCornerShape(visuals.plateRadius)
+    val shape = RoundedCornerShape(if (visuals.digital) 24.dp else visuals.plateRadius)
     var playback by remember(soundtrack) { mutableStateOf(soundtrack.playback()) }
     LaunchedEffect(soundtrack) {
         while (true) {
@@ -46,12 +46,13 @@ internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
     val position = seekPreview?.toInt() ?: playback.positionMs
     val canSeek = track != null && duration > 0
     val secondary = IconButtonDefaults.filledIconButtonColors(
-        containerColor = visuals.key,
+        containerColor = if (visuals.digital) androidx.compose.ui.graphics.Color.Transparent else visuals.key,
         contentColor = visuals.keyText,
     )
     Column(
         if (compact) Modifier.fillMaxWidth()
-        else Modifier.fillMaxWidth().background(visuals.panel, shape).border(1.dp, visuals.edge, shape)
+        else Modifier.fillMaxWidth().then(if (visuals.digital) Modifier.voidGlass(panel = true)
+            else Modifier.background(visuals.panel, shape).border(1.dp, visuals.edge, shape))
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         val title = when {

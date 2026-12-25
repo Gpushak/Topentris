@@ -19,10 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.topentris.game.TrainingStage
 import com.topentris.game.TrainingKind
 
@@ -38,7 +36,7 @@ internal fun TrainingScreen(onStart: (TrainingStage) -> Unit, onBack: () -> Unit
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Text(selected?.title ?: "Тренировка", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle(selected?.title ?: "Тренировка")
         if (selected == null) {
             Text("Выбери упражнение", color = visuals.muted)
             for (option in TrainingKind.entries) {

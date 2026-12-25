@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +52,8 @@ fun MenuScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (visuals.lcd) 0.dp else 24.dp, vertical = if (visuals.lcd) 12.dp else 28.dp),
+            .padding(horizontal = if (visuals.lcd) 0.dp else if (visuals.digital) 18.dp else 24.dp,
+                vertical = if (visuals.lcd || visuals.digital) 12.dp else 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         if (visuals.lcd) {
@@ -65,17 +71,17 @@ fun MenuScreen(
         } else {
             MenuMarquee(visuals)
         }
-        Spacer(Modifier.height(if (visuals.lcd) 16.dp else 36.dp))
+        Spacer(Modifier.height(if (visuals.lcd || visuals.digital) 16.dp else 36.dp))
         Column(Modifier.padding(horizontal = if (visuals.lcd) 24.dp else 0.dp)) {
             if (onContinue != null) {
-                Plate(label = "Продолжить", accent = true, onClick = onContinue)
+                Plate(label = "Продолжить", centered = visuals.digital, accent = true, onClick = onContinue)
                 Spacer(Modifier.height(12.dp))
             }
-            Plate(label = "Новая игра", accent = onContinue == null, onClick = onNewGame)
+            Plate(label = "Новая игра", centered = visuals.digital, accent = onContinue == null, onClick = onNewGame)
             Spacer(Modifier.height(12.dp))
-            Plate(label = "Музыкальная библиотека", onClick = onLibrary)
+            Plate(label = "Музыкальная библиотека", centered = visuals.digital, onClick = onLibrary)
             Spacer(Modifier.height(10.dp))
-            Plate(label = "Настройки", onClick = onSettings)
+            Plate(label = "Настройки", centered = visuals.digital, onClick = onSettings)
             Spacer(Modifier.height(24.dp))
             MusicPlayer(soundtrack)
         }
@@ -99,7 +105,8 @@ fun ModeSelectionScreen(
             .padding(horizontal = 24.dp, vertical = if (visuals.lcd) 12.dp else 28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Выбор режима", color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        ScreenTitle("Выбор режима")
+        val iconWidth = if (visuals.digital || visuals.lcd) 48.dp else 60.dp
         Spacer(Modifier.height(20.dp))
         GameMode.entries.forEach { mode ->
             Row(
@@ -107,7 +114,7 @@ fun ModeSelectionScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconPlate(R.drawable.ic_records, "Рекорды · ${mode.title}", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
+                IconPlate(R.drawable.ic_records, "Рекорды · ${mode.title}", Modifier.width(iconWidth)) {
                     onRecords(mode)
                 }
                 Plate(
@@ -118,11 +125,11 @@ fun ModeSelectionScreen(
                     onClick = { onPlay(mode) },
                 )
                 if (mode == GameMode.SURVIVAL) {
-                    IconPlate(R.drawable.ic_info, "О режиме «${mode.title}»", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
+                    IconPlate(R.drawable.ic_info, "О режиме «${mode.title}»", Modifier.width(iconWidth)) {
                         showingSurvivalInfo = true
                     }
                 } else {
-                    IconPlate(R.drawable.ic_rules, "Настройки · ${mode.title}", Modifier.width(if (visuals.lcd) 48.dp else 60.dp)) {
+                    IconPlate(R.drawable.ic_rules, "Настройки · ${mode.title}", Modifier.width(iconWidth)) {
                         onRules(mode)
                     }
                 }
@@ -148,6 +155,28 @@ internal val GameMode.title: String
 
 @Composable
 private fun MenuMarquee(visuals: Visuals) {
+    if (visuals.digital) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(56.dp, 38.dp)) {
+                val unit = size.width / 3
+                for (i in 0..3) {
+                    val pos = Offset((i % 2 + 1 - i / 2) * unit, i / 2 * unit)
+                    val center = pos + Offset(unit / 2, unit / 2)
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .65f), Color.Transparent),
+                        center, unit), unit, center)
+                    drawRoundRect(Color.White, pos, Size(unit * .92f, unit * .92f), CornerRadius(unit * .18f))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            BoxWithConstraints {
+                val limit = with(LocalDensity.current) { (maxWidth / 7.45f).toSp() }
+                Text("TOPENTRIS", color = visuals.text, fontFamily = visuals.logoFont,
+                    fontSize = minOf(40f, limit.value).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    style = TextStyle(shadow = Shadow(Color.White.copy(alpha = .55f), blurRadius = 22f)))
+            }
+        }
+        return
+    }
     val frame = Modifier.padding(vertical = 12.dp)
     Column(Modifier.fillMaxWidth().then(frame), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GameWordmark(visuals, Modifier.fillMaxWidth(), large = true)

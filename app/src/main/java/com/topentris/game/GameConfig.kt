@@ -160,6 +160,24 @@ enum class VisualStyle {
     }
 }
 
+enum class VoidQuality(val title: String, val stars: Int, val sizeScale: Float, val glowGain: Float) {
+    // Additive light roughly follows star count × diameter² × intensity.
+    ECONOMY("Экономичный", 16_384, 1.5f, 1.9f),
+    BALANCED("Баланс", 32_768, 1.23f, 1.35f),
+    MAXIMUM("Максимальный", 65_536, 1f, 1f);
+
+    companion object {
+        fun fromPreference(name: String?, legacyReduced: Boolean?): VoidQuality =
+            entries.firstOrNull { it.name == name }
+                ?: if (legacyReduced == false) MAXIMUM else BALANCED
+    }
+}
+
+object VoidFps {
+    val range = 30..60
+    const val DEFAULT = 60
+}
+
 enum class MusicSet(val title: String) {
     CLASSIC("Классический"),
     ULTRAKILL("Ultrakill"),
@@ -181,7 +199,8 @@ data class Settings(
     val visualStyle: VisualStyle = VisualStyle.DIGITAL_VOID,
     val musicSet: MusicSet = MusicSet.TECHNO,
     val customPack: String = "",
-    val reducedVoidQuality: Boolean = false,
+    val voidQuality: VoidQuality = VoidQuality.BALANCED,
+    val voidMaxFps: Int = VoidFps.DEFAULT,
     val swipeSensitivity: Int = SwipeSensitivity.DEFAULT,
 ) {
     val configuration: GameplaySettings

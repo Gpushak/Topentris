@@ -98,7 +98,19 @@ internal fun ThemedSlider(
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val v = LocalVisuals.current
-    val track = if (!v.lcd) modifier else modifier.drawWithContent {
+    val track = if (v.digital) modifier.drawWithContent {
+        val range = valueRange.endInclusive - valueRange.start
+        val ratio = if (range > 0) ((value - valueRange.start) / range).coerceIn(0f, 1f) else 0f
+        val start = Offset(10.dp.toPx(), center.y)
+        val end = Offset(size.width - start.x, center.y)
+        val thumb = start + (end - start) * ratio
+        drawLine(v.edge, start, end, 2.dp.toPx())
+        if (enabled) {
+            drawLine(v.text, start, thumb, 2.dp.toPx())
+            drawCircle(v.text.copy(alpha = .15f), 8.dp.toPx(), thumb)
+            drawCircle(v.text, 5.dp.toPx(), thumb)
+        }
+    } else if (!v.lcd) modifier else modifier.drawWithContent {
         val ratio = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f,1f)
         val count = (size.width / 7.dp.toPx()).toInt().coerceAtLeast(1)
         val step = size.width / count

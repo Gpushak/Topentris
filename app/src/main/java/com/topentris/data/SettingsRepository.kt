@@ -25,6 +25,8 @@ import com.topentris.game.ScoreTable
 import com.topentris.game.Settings
 import com.topentris.game.SettingsState
 import com.topentris.game.VisualStyle
+import com.topentris.game.VoidQuality
+import com.topentris.game.VoidFps
 import com.topentris.game.ZenTempo
 import com.topentris.game.decodeControls
 import com.topentris.game.decodeRules
@@ -351,7 +353,8 @@ class SettingsRepository(private val context: Context) {
             dropSensitivity = this[Keys.dropSensitivity]?.coerceIn(DropSensitivity.range) ?: DropSensitivity.DEFAULT,
             prikolMode = this[Keys.prikolMode] ?: false,
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
-            reducedVoidQuality = this[Keys.reducedVoidQuality] ?: false,
+            voidQuality = VoidQuality.fromPreference(this[Keys.voidQuality], this[Keys.reducedVoidQuality]),
+            voidMaxFps = this[Keys.voidMaxFps]?.coerceIn(VoidFps.range) ?: VoidFps.DEFAULT,
             swipeSensitivity = this[Keys.swipeSensitivity]?.coerceIn(SwipeSensitivity.range) ?: SwipeSensitivity.DEFAULT,
             visualStyle = VisualStyle.fromPreference(this[Keys.visualStyle]),
         )
@@ -384,7 +387,8 @@ class SettingsRepository(private val context: Context) {
         this[Keys.dropSensitivity] = settings.dropSensitivity.coerceIn(DropSensitivity.range)
         this[Keys.prikolMode] = settings.prikolMode
         this[Keys.prikolSfxVolume] = settings.prikolSfxVolume.coerceIn(0, 200)
-        this[Keys.reducedVoidQuality] = settings.reducedVoidQuality
+        this[Keys.voidQuality] = settings.voidQuality.name
+        this[Keys.voidMaxFps] = settings.voidMaxFps.coerceIn(VoidFps.range)
         this[Keys.swipeSensitivity] = settings.swipeSensitivity.coerceIn(SwipeSensitivity.range)
         this[Keys.visualStyle] = settings.visualStyle.name
     }
@@ -470,6 +474,8 @@ class SettingsRepository(private val context: Context) {
         val prikolMode = booleanPreferencesKey("prikol_mode")
         val prikolSfxVolume = intPreferencesKey("prikol_sfx_volume")
         val reducedVoidQuality = booleanPreferencesKey("reduced_void_quality")
+        val voidQuality = stringPreferencesKey("void_quality")
+        val voidMaxFps = intPreferencesKey("void_max_fps")
         val swipeSensitivity = intPreferencesKey("horizontal_swipe_percent")
         val visualStyle = stringPreferencesKey("visual_style")
         val prikolScores = stringPreferencesKey("scores_prikol")

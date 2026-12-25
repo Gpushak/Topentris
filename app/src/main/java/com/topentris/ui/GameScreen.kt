@@ -158,6 +158,7 @@ internal fun GameScreen(
     val voidFeedback = remember(sessionId, world) { world?.let { VoidFeedback() } }
     val dust = remember(sessionId) { androidx.compose.runtime.mutableStateListOf<VoidDust>() }
     val tiles = neonTiles(visuals)
+    val voidCache = if (visuals.digital) remember { VoidFieldCache() } else null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val puzzle = remember(sessionId) { training?.puzzle() }
@@ -451,7 +452,7 @@ internal fun GameScreen(
         blitzSpeed != null -> GameMode.BLITZ
         else -> GameMode.FREE
     }
-    if (recordsOpen && visuals.lcd) {
+    if (recordsOpen && (visuals.lcd || visuals.digital)) {
         RecordsScreen(mode, repository, recordPlace, rules.preset, prikolMode) { recordsOpen = false }
         return
     }
@@ -505,7 +506,7 @@ internal fun GameScreen(
                         drawField(
                             displayed, prikolMode, visuals, tiles, clear,
                             if (clear == null) 0L else lineClearElapsed,
-                            survivalRiseElapsedMs, world?.frame,
+                            survivalRiseElapsedMs, world?.frame, voidCache,
                             if (showingSolution) emptyList() else dust,
                             if (showingSolution) null else voidFeedback, scorePopups, lcd,
                         )
@@ -588,9 +589,9 @@ internal fun GameScreen(
             ResumeCountdown(seconds)
         } else if (snap.state == PlayState.PAUSED) {
             Overlay(title = "Пауза", detail = "Партия на паузе") {
-                Plate(label = "Продолжить", accent = true, centered = visuals.lcd, onClick = { resumeSeconds = 3 })
-                Plate(label = if (training == null) "Заново" else "Повторить", centered = visuals.lcd, onClick = onRestart)
-                Plate(label = if (training == null) "В меню" else "К заданиям", centered = visuals.lcd, onClick = { leave() })
+                Plate(label = "Продолжить", accent = true, centered = visuals.lcd || visuals.digital, onClick = { resumeSeconds = 3 })
+                Plate(label = if (training == null) "Заново" else "Повторить", centered = visuals.lcd || visuals.digital, onClick = onRestart)
+                Plate(label = if (training == null) "В меню" else "К заданиям", centered = visuals.lcd || visuals.digital, onClick = { leave() })
                 MusicPlayer(soundtrack, compact = visuals.lcd)
             }
         } else if (training == null && snap.state == PlayState.GAME_OVER && lcd != null) {
@@ -600,9 +601,11 @@ internal fun GameScreen(
         } else if (training == null && snap.state == PlayState.GAME_OVER) {
             val place = recordPlace
             val detail = buildString {
-                append("Счёт ")
-                append(formatScore(snap.score))
-                append("  ·  линии ")
+                if (visuals.digital) append("Линии ") else {
+                    append("Счёт ")
+                    append(formatScore(snap.score))
+                    append("  ·  линии ")
+                }
                 append(snap.lines)
                 snap.survival?.let {
                     append("\nВремя ")
@@ -614,9 +617,10 @@ internal fun GameScreen(
                     append(" место")
                 }
             }
-            Overlay(title = "Конец партии", detail = detail) {
-                Plate(label = "Заново", accent = true, onClick = onRestart)
-                Plate(label = "В меню", onClick = { leave() })
+            Overlay(title = "Конец партии", detail = detail, score = snap.score) {
+                Plate(label = "Заново", accent = true, centered = visuals.digital, onClick = onRestart)
+                if (visuals.digital) Plate("Рекорды", centered = true) { recordsOpen = true }
+                Plate(label = "В меню", centered = visuals.digital, onClick = { leave() })
             }
         }
     }
@@ -644,7 +648,7 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
     val panelShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 6.dp)
     val slotShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 4.dp)
     val panelColor = if (visuals.lcd) lerp(visuals.field, visuals.grid, 0.35f) else visuals.panel
-    val panel = Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
+    val panel = if (visuals.digital) Modifier else Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
     val label = TextStyle(
         color = if (visuals.lcd) visuals.text else visuals.muted,
         fontFamily = visuals.displayFont,
@@ -652,7 +656,7 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
         lineHeight = 14.sp,
     )
     val slotHeight = 27.dp
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.voidGlass(panel = true, radius = 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(
             Modifier.fillMaxWidth().then(panel).padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -726,8 +730,8 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                     snap.queue.forEachIndexed { index, piece ->
                         val next = index == 0
                         val size = if (snap.queue.size == 1) Modifier.width(42.dp) else Modifier.weight(1f)
-                        val slotColor = if (next) lerp(visuals.field, visuals.accent, 0.16f) else visuals.field
-                        val outline = if (next) Modifier.border(1.dp, visuals.accent, slotShape) else Modifier
+                        val slotColor = if (visuals.digital) Color.Transparent else if (next) lerp(visuals.field, visuals.accent, 0.16f) else visuals.field
+                        val outline = if (next) Modifier.border(1.dp, if (visuals.digital) visuals.edge else visuals.accent, slotShape) else Modifier
                         MiniPiece(
                             piece,
                             dim = false,
@@ -830,7 +834,7 @@ private fun ControlPad(
     onPause: () -> Unit,
 ) {
     val simple = LocalVisuals.current.simple
-    val margin = if (simple) 10.dp else 24.dp
+    val margin = if (simple || LocalVisuals.current.digital) 10.dp else 24.dp
     val upperHeight = if (simple) 52.dp else 48.dp
     val lowerHeight = if (simple) 56.dp else 48.dp
     if (!showButtons) {
@@ -902,6 +906,7 @@ private fun ResumeCountdown(seconds: Int) {
 private fun Overlay(
     title: String,
     detail: String,
+    score: Int? = null,
     actions: @Composable () -> Unit,
 ) {
     val visuals = LocalVisuals.current
@@ -913,13 +918,20 @@ private fun Overlay(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .background(visuals.panel, RoundedCornerShape(if (visuals.simple) 16.dp else visuals.plateRadius))
-                .then(if (visuals.lcd) Modifier.border(2.dp, Color(0xFF718269)) else Modifier)
+                .then(if (visuals.lcd) Modifier.border(2.dp, Color(0xFF718269))
+                    else if (visuals.digital) Modifier.border(1.dp, visuals.edge, RoundedCornerShape(visuals.plateRadius))
+                    else Modifier)
                 .padding(horizontal = 20.dp, vertical = if (visuals.lcd) 14.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (visuals.lcd) 8.dp else 10.dp),
             horizontalAlignment = if (visuals.lcd) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-            Text(title, color = visuals.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = visuals.muted, fontSize = 15.sp)
+            if (visuals.digital) ScreenTitle(title)
+            else Text(title, color = visuals.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            if (visuals.digital && score != null) {
+                Text(formatScore(score), color = visuals.text, fontFamily = visuals.scoreFont,
+                    fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+            }
+            if (!visuals.digital || score != null) Text(detail, color = visuals.muted, fontSize = 15.sp)
             actions()
         }
     }
@@ -951,6 +963,7 @@ private fun DrawScope.drawField(
     elapsed: Long,
     survivalRiseElapsedMs: Double,
     frame: VoidFrame?,
+    voidCache: VoidFieldCache?,
     dust: List<VoidDust>,
     voidFeedback: VoidFeedback?,
     scorePopups: Boolean,
@@ -981,8 +994,8 @@ private fun DrawScope.drawField(
         val y = metrics.top + row * metrics.cell
         drawLine(grid, Offset(metrics.left, y), Offset(metrics.left + metrics.cell * COLS, y), strokeWidth = 1f)
     }
-    if (visuals.digital) {
-        voidEdge(origin, dimensions, frame)
+    if (voidCache != null) {
+        voidEdge(origin, dimensions, frame, voidCache)
         for (cloud in dust) cloud.draw(this, origin, metrics.cell)
     } else if (visuals.lcd) {
         val stroke = 1.dp.roundToPx().toFloat()
@@ -1030,7 +1043,8 @@ private fun DrawScope.drawField(
             for (x in 0 until COLS) {
                 val type = snap.cellAt(x, y) ?: continue
                 stackTop = minOf(stackTop, top)
-                block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles, beat = frame?.blocks ?: 0f)
+                block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles,
+                    beat = frame?.blocks ?: 0f, gradient = voidCache?.tiles?.get(y * COLS + x))
             }
         }
         lineClear?.draw(this, elapsed, origin, metrics.cell, visuals, tiles)
@@ -1118,10 +1132,11 @@ internal fun DrawScope.block(
     active: Boolean = false,
     opacity: Float = 1f,
     beat: Float = 0f,
+    gradient: TileGradient? = null,
 ) {
     if (cell <= 1f) return
     val color = visuals.piece(piece).copy(alpha = opacity)
-    if (visuals.digital) return voidTile(x, y, cell, color, ghost, beat)
+    if (visuals.digital) return voidTile(x, y, cell, color, ghost, beat, gradient)
     val gap = (cell * 0.08f).coerceAtLeast(1f)
     val side = cell - gap
     val origin = Offset(x + gap / 2f, y + gap / 2f)

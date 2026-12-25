@@ -47,43 +47,45 @@ fun RecordsScreen(
     ) {
         val title = if (mode != GameMode.FREE) "Рекорды · ${mode.title}" else "Рекорды"
         if (visuals.lcd) LcdPanorama("Рекорды", mode.title)
-        else Text(title, color = visuals.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        else ScreenTitle(title)
         val subtitle = if (mode != GameMode.FREE) "Топ-5" else "Топ-5 по пресетам и режиму"
-        if (visuals.lcd && mode == GameMode.SURVIVAL)
+        if ((visuals.lcd || visuals.digital) && mode == GameMode.SURVIVAL)
             Text("Сначала время, затем очки", color = visuals.muted)
         Text(subtitle, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.height(18.dp))
-        if (mode == GameMode.ZEN) {
-            if (records.zen.isEmpty()) {
-                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+        Column(Modifier.fillMaxWidth().voidGlass(panel = true).then(if (visuals.digital) Modifier.padding(12.dp) else Modifier)) {
+            if (mode == GameMode.ZEN) {
+                if (records.zen.isEmpty()) {
+                    Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+                }
+                records.zen.forEachIndexed { index, record ->
+                    RecordRow(index + 1, record.score, formatZenTempo(record.fallMs), recent == index+1)
+                }
+            } else if (mode == GameMode.BLITZ) {
+                if (records.blitz.isEmpty()) {
+                    Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+                }
+                records.blitz.forEachIndexed { index, record ->
+                    RecordRow(index + 1, record.score, formatBlitzSpeed(record.speed), recent == index+1)
+                }
+            } else if (mode == GameMode.SURVIVAL) {
+                if (records.survival.isEmpty()) {
+                    Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
+                }
+                records.survival.forEachIndexed { index, record ->
+                    RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true), recent == index+1)
+                }
+                if (records.legacySurvival.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    RecordGroup("Прежние рекорды по очкам", records.legacySurvival)
+                }
+            } else {
+                Preset.entries.forEach { preset ->
+                    RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty(),
+                        recent.takeIf { !recentPrikol && recentPreset == preset })
+                }
+                RecordGroup(PrikolModeTitle, records.prikol, recent.takeIf { recentPrikol })
             }
-            records.zen.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatZenTempo(record.fallMs), recent == index+1)
-            }
-        } else if (mode == GameMode.BLITZ) {
-            if (records.blitz.isEmpty()) {
-                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
-            }
-            records.blitz.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatBlitzSpeed(record.speed), recent == index+1)
-            }
-        } else if (mode == GameMode.SURVIVAL) {
-            if (records.survival.isEmpty()) {
-                Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
-            }
-            records.survival.forEachIndexed { index, record ->
-                RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true), recent == index+1)
-            }
-            if (records.legacySurvival.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                RecordGroup("Прежние рекорды по очкам", records.legacySurvival)
-            }
-        } else {
-            Preset.entries.forEach { preset ->
-                RecordGroup(presetTitle(preset), records.byPreset[preset].orEmpty(),
-                    recent.takeIf { !recentPrikol && recentPreset == preset })
-            }
-            RecordGroup(PrikolModeTitle, records.prikol, recent.takeIf { recentPrikol })
         }
         Spacer(Modifier.height(20.dp))
         Plate(label = "Назад", onClick = onBack)
@@ -127,7 +129,7 @@ private fun RecordRow(place: Int, score: Int, detail: String? = null, highlight:
         return
     }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().then(if (visuals.digital && highlight) Modifier.background(visuals.keyPressed) else Modifier).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(place.toString(), color = visuals.muted, fontFamily = FontFamily.Monospace)
