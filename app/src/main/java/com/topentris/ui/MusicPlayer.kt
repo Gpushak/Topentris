@@ -1,12 +1,16 @@
 package com.topentris.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -19,6 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +40,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
     val visuals = LocalVisuals.current
-    val shape = RoundedCornerShape(if (visuals.digital) 24.dp else visuals.plateRadius)
+    val shape = if (visuals.simple) CircleShape else RoundedCornerShape(if (visuals.digital) 24.dp else visuals.plateRadius)
     var playback by remember(soundtrack) { mutableStateOf(soundtrack.playback()) }
     LaunchedEffect(soundtrack) {
         while (true) {
@@ -46,21 +54,26 @@ internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
     val position = seekPreview?.toInt() ?: playback.positionMs
     val canSeek = track != null && duration > 0
     val secondary = IconButtonDefaults.filledIconButtonColors(
-        containerColor = if (visuals.digital) androidx.compose.ui.graphics.Color.Transparent else visuals.key,
+        containerColor = if (visuals.digital || visuals.simple) Color.Transparent else visuals.key,
         contentColor = visuals.keyText,
     )
-    Column(
-        if (compact) Modifier.fillMaxWidth()
-        else Modifier.fillMaxWidth().then(if (visuals.digital) Modifier.voidGlass(panel = true)
-            else Modifier.background(visuals.panel, shape).border(1.dp, visuals.edge, shape))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
+    val heading: @Composable (Modifier) -> Unit = { modifier ->
         val title = when {
             track != null -> trackTitle(track)
             playback.enabled -> "Нет доступных треков"
             else -> "Музыка выключена"
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (visuals.simple) {
+                Canvas(Modifier.padding(end = 9.dp).size(18.dp)) {
+                    val bar = size.width / 4
+                    listOf(.4f, .9f, .6f, .3f).forEachIndexed { index, level ->
+                        val h = bar * if (playback.playing) level * 1.7f else .16f
+                        val x = (index + .5f) * bar
+                        drawLine(visuals.accent, Offset(x, center.y - h), Offset(x, center.y + h), bar * .6f, StrokeCap.Round)
+                    }
+                }
+            }
             Text(
                 title,
                 modifier = Modifier.weight(1f),
@@ -73,6 +86,8 @@ internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
             )
             if (visuals.lcd) MiniMeter(playback.playing)
         }
+    }
+    val seek: @Composable (Modifier) -> Unit = { modifier ->
         ThemedSlider(
             value = position.toFloat(),
             onValueChange = { seekPreview = it },
@@ -81,17 +96,15 @@ internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
                 seekPreview = null
                 playback = soundtrack.playback()
             },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Позиция трека" },
+            modifier = modifier.semantics { contentDescription = "Позиция трека" },
             enabled = canSeek,
             valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (canSeek) trackTime(position) else "–:––", color = visuals.muted, fontFamily = visuals.displayFont, fontSize = 12.sp)
-            Text(if (canSeek) trackTime(duration) else "–:––", color = visuals.muted, fontFamily = visuals.displayFont, fontSize = 12.sp)
-        }
+    }
+    val controls: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            if (visuals.simple) Modifier else Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (visuals.simple) 0.dp else 8.dp, Alignment.CenterHorizontally),
         ) {
             FilledIconButton(
                 onClick = {
@@ -130,6 +143,42 @@ internal fun MusicPlayer(soundtrack: Soundtrack, compact: Boolean = false) {
             ) {
                 PlayerIcon(R.drawable.ic_track_next, "Следующий трек")
             }
+        }
+    }
+    @Composable fun time(ms: Int) {
+        Text(if (canSeek) trackTime(ms) else "–:––", color = visuals.muted, fontFamily = visuals.displayFont, fontSize = 12.sp)
+    }
+    if (visuals.simple) {
+        BoxWithConstraints(Modifier.fillMaxWidth().monolithPanel().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            // Allow 48 dp per button and keep enough space for the title at larger font scales.
+            val stacked = maxWidth < 144.dp + 112.dp * LocalDensity.current.fontScale
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    heading(Modifier.weight(1f))
+                    if (!stacked) controls()
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    time(position)
+                    seek(Modifier.weight(1f))
+                    time(duration)
+                }
+                if (stacked) controls()
+            }
+        }
+    } else {
+        Column(
+            if (compact) Modifier.fillMaxWidth()
+            else Modifier.fillMaxWidth().then(if (visuals.digital) Modifier.voidGlass(panel = true)
+                else Modifier.background(visuals.panel, shape).border(1.dp, visuals.edge, shape))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            heading(Modifier)
+            seek(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                time(position)
+                time(duration)
+            }
+            controls()
         }
     }
 }

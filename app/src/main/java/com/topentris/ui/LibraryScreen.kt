@@ -143,7 +143,8 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
         Row(verticalAlignment=Alignment.CenterVertically) {
             action("‹ Назад") { leave() }
             Text(if(pack==null) "Музыкальная библиотека" else "Редактор набора",
-                color=colors.text,fontWeight=FontWeight.Bold,fontSize=18.sp,modifier=Modifier.weight(1f))
+                color=colors.text,fontFamily=if(colors.simple) colors.displayFont else null,
+                fontWeight=FontWeight.Bold,fontSize=18.sp,modifier=Modifier.weight(1f))
             IconButton(onClick={help=true}) { Text("?",color=colors.text,fontSize=22.sp) }
         }
         if (help) AlertDialog(
@@ -179,7 +180,7 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                 action("＋ Создать набор") { work("") { draft=store.draft() } }
                 action("Импорт ZIP") { importer.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream")) }
             }
-            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f).then(if(colors.simple) Modifier.monolithPanel().padding(8.dp) else Modifier),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 item { Text("Мои наборы",color=colors.muted) }
                 if(saved.isEmpty()) item {
                     Text("Добавьте музыку с устройства или откройте ZIP из Topentris.",color=colors.text)

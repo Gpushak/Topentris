@@ -6,8 +6,10 @@ import org.junit.Test
 
 class SettingsTest {
     @Test
-    fun retiredLcdFallsBackToOliveAndExistingStylesRoundTrip() {
+    fun retiredStylesMigrateAndExistingStylesRoundTrip() {
         assertEquals(VisualStyle.OLIVE_LCD, VisualStyle.fromPreference("LCD"))
+        assertEquals(VisualStyle.SIMPLE, VisualStyle.fromPreference("NEON"))
+        assertEquals(listOf("SIMPLE", "OLIVE_LCD", "DIGITAL_VOID"), VisualStyle.entries.map { it.name })
         assertEquals(VisualStyle.DIGITAL_VOID, VisualStyle.fromPreference(null))
         assertEquals(VisualStyle.DIGITAL_VOID, VisualStyle.fromPreference("unknown"))
         for (style in VisualStyle.entries) assertEquals(style, VisualStyle.fromPreference(style.name))
@@ -84,7 +86,7 @@ class SettingsTest {
         assertEquals(false, applied.splitRotate)
         assertEquals(false, applied.showButtons)
         assertEquals(VisualStyle.OLIVE_LCD, applied.visualStyle)
-        assertEquals(saved, SettingsState(applied.copy(visualStyle = VisualStyle.NEON, splitRotate = true, showButtons = true), listOf(saved)).activeSavedPreset)
+        assertEquals(saved, SettingsState(applied.copy(visualStyle = VisualStyle.SIMPLE, splitRotate = true, showButtons = true), listOf(saved)).activeSavedPreset)
     }
 
     @Test

@@ -4,11 +4,19 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.AudioAttributes
 import android.media.SoundPool
+import com.topentris.game.VisualStyle
 import kotlin.math.pow
 import kotlin.random.Random
 
+internal val VisualStyle.sfxDirectory: String
+    get() = when (this) {
+        VisualStyle.SIMPLE -> "sfx"
+        VisualStyle.OLIVE_LCD -> "sfx/retro"
+        VisualStyle.DIGITAL_VOID -> "sfx/void"
+    }
+
 /** Short cues for piece locks and survival waves. */
-class Effects(context: Context) {
+class Effects(context: Context, directory: String) {
     private enum class Cue(val asset: String, val pitchRange: Double = 0.0, val gain: Float = 1f) {
         LAND("land", 1.0, 0.5f),
         LINE("line", 0.8, 0.4f),
@@ -38,7 +46,7 @@ class Effects(context: Context) {
             if (status == 0) ready.add(sampleId)
             sources.remove(sampleId)?.let { runCatching { it.close() } }
         }
-        Cue.entries.forEach { load(context, it) }
+        Cue.entries.forEach { load(context, directory, it) }
     }
 
     fun setVolume(fraction: Float) {
@@ -81,8 +89,8 @@ class Effects(context: Context) {
         runCatching { pool.release() }
     }
 
-    private fun load(context: Context, cue: Cue) {
-        val descriptor = context.assets.openFd("sfx/${cue.asset}.ogg")
+    private fun load(context: Context, directory: String, cue: Cue) {
+        val descriptor = context.assets.openFd("$directory/${cue.asset}.ogg")
         val id = pool.load(descriptor, 1)
         ids[cue] = id
         if (id != 0) sources[id] = descriptor else runCatching { descriptor.close() }

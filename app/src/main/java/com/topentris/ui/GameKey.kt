@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -74,13 +75,11 @@ internal fun GameKey(
     val upState = rememberUpdatedState(onUp)
     val travel by animateDpAsState(if (pressed) 3.dp else 0.dp, tween(85), label = "key travel")
     val drop = kind == GameKeyKind.DROP && enabled
+    val direction = kind == GameKeyKind.LEFT || kind == GameKeyKind.DOWN || kind == GameKeyKind.RIGHT
     val icon = when {
         !enabled -> visuals.muted.copy(alpha = 0.55f)
         drop -> visuals.dropText
-        !visuals.simple -> visuals.keyText
-        kind == GameKeyKind.HOLD -> Color(0xFFA6DABA)
-        kind == GameKeyKind.PAUSE -> visuals.accent
-        kind == GameKeyKind.ROTATE_LEFT || kind == GameKeyKind.ROTATE_RIGHT -> Color(0xFFAED7FF)
+        visuals.simple && direction -> visuals.keyBase
         else -> visuals.keyText
     }
     Box(
@@ -103,7 +102,16 @@ internal fun GameKey(
                 }
             }
             .then(if (visuals.digital) Modifier.voidGlass(pressed = pressed, radius = 12.dp, disabled = !enabled) else Modifier)
+            .then(if (visuals.simple) Modifier.monolithKey(
+                when {
+                    !enabled -> visuals.panel
+                    drop -> visuals.drop
+                    direction -> Color(0xFFB2CAFA)
+                    else -> visuals.key
+                }, travel.value, notch = kind == GameKeyKind.DOWN, gold = drop,
+            ) else Modifier)
             .drawWithCache {
+                if (visuals.simple) return@drawWithCache onDrawBehind {}
                 if (visuals.digital) {
                     val silver = Brush.verticalGradient(listOf(Color.White, Color(0xFFB8B8B8)))
                     return@drawWithCache onDrawBehind {
@@ -112,35 +120,27 @@ internal fun GameKey(
                 }
                 val depth = if (enabled) 4.dp.toPx() else 2.dp.toPx()
                 val faceHeight = (size.height - depth).coerceAtLeast(0f)
-                val radius = CornerRadius(if (visuals.simple) 11.dp.toPx() else visuals.plateRadius.toPx())
+                val radius = CornerRadius(visuals.plateRadius.toPx())
                 val inset = 0.5.dp.toPx()
                 val outline = when {
                     !enabled -> visuals.edge.copy(alpha = 0.42f)
-                    drop -> if (visuals.simple) Color(0xFFC48944) else visuals.drop
+                    drop -> visuals.drop
                     pressed -> icon.copy(alpha = 0.74f)
                     else -> visuals.edge
                 }
-                val face = when {
-                    !enabled -> listOf(visuals.panel, visuals.background)
-                    visuals.simple && drop -> listOf(visuals.drop, Color(0xFF473018))
-                    visuals.simple && pressed -> listOf(Color(0xFF42506A), visuals.keyPressed)
-                    visuals.simple -> listOf(Color(0xFF323D51), visuals.key)
-                    else -> {
-                        val color = when {
-                            drop && pressed -> lerp(visuals.drop, visuals.keyBase, 0.16f)
-                            drop -> visuals.drop
-                            pressed -> visuals.keyPressed
-                            else -> visuals.key
-                        }
-                        listOf(if (visuals.lcd) color else lerp(color, Color.White, 0.04f), color)
-                    }
-                }
                 val lowered = travel.toPx()
-                val gradient = Brush.verticalGradient(face, startY = lowered, endY = lowered + faceHeight)
-                val base = if (visuals.simple && drop) Color(0xFF382311) else visuals.keyBase
+                val face = if (!enabled) {
+                    Brush.verticalGradient(listOf(visuals.panel, visuals.background), startY = lowered, endY = lowered + faceHeight)
+                } else SolidColor(when {
+                    drop && pressed -> lerp(visuals.drop, visuals.keyBase, 0.16f)
+                    drop -> visuals.drop
+                    pressed -> visuals.keyPressed
+                    else -> visuals.key
+                })
+                val base = visuals.keyBase
                 onDrawBehind {
                     drawRoundRect(base, cornerRadius = radius)
-                    drawRoundRect(gradient, Offset(0f, lowered), Size(size.width, faceHeight), radius)
+                    drawRoundRect(face, Offset(0f, lowered), Size(size.width, faceHeight), radius)
                     drawRoundRect(
                         outline,
                         Offset(inset, lowered + inset),
@@ -191,10 +191,10 @@ internal fun GameKey(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Canvas(Modifier.size(if (kind.caption == null) 25.dp else 21.dp)) {
+            Canvas(Modifier.size(if (visuals.simple || kind.caption == null) 25.dp else 21.dp)) {
                 if (visuals.lcd) pixelGlyph(keyGlyph(kind), icon) else scale(size.width / 24f, pivot = Offset.Zero) { drawKeyIcon(kind, icon) }
             }
-            kind.caption?.let { caption ->
+            if (!visuals.simple) kind.caption?.let { caption ->
                 Text(caption, color = icon.copy(alpha = icon.alpha * 0.9f), fontSize = if (visuals.lcd) 13.sp else 10.sp, lineHeight = if (visuals.lcd) 14.sp else 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }

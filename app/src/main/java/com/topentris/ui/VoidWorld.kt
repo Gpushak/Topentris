@@ -34,13 +34,14 @@ import kotlin.math.sin
 internal class VoidWorld {
     private val glass = mutableMapOf<Any, GlassBounds>()
     private var cachedPanels: List<GlassBounds>? = null
+    var previewingField = false
 
     fun updatePanel(key: Any, bounds: GlassBounds?) {
         val old = if (bounds == null) glass.remove(key) else glass.put(key, bounds)
         if (old != bounds) cachedPanels = null
     }
 
-    fun panels() = cachedPanels ?: glass.values.toList().also { cachedPanels = it }
+    fun panels() = if (previewingField) emptyList() else cachedPanels ?: glass.values.toList().also { cachedPanels = it }
     var origin = Offset.Zero
     var beat by mutableFloatStateOf(0f)
     var playing = false

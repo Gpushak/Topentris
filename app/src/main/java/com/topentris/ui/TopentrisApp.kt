@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.topentris.audio.Effects
 import com.topentris.audio.Soundtrack
 import com.topentris.audio.PackStore
+import com.topentris.audio.sfxDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.topentris.data.SettingsRepository
@@ -78,13 +79,14 @@ fun TopentrisApp(repository: SettingsRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val soundtrack = remember { Soundtrack(context.applicationContext) }
-    val effects = remember { Effects(context.applicationContext) }
+    val sfxDirectory = settings.visualStyle.sfxDirectory
+    val effects = remember(sfxDirectory) { Effects(context.applicationContext, sfxDirectory) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(soundtrack, effects) {
-        onDispose {
-            soundtrack.release()
-            effects.release()
-        }
+    DisposableEffect(soundtrack) {
+        onDispose { soundtrack.release() }
+    }
+    DisposableEffect(effects) {
+        onDispose { effects.release() }
     }
     DisposableEffect(lifecycleOwner, soundtrack) {
         val observer = LifecycleEventObserver { _, event ->
@@ -110,7 +112,7 @@ fun TopentrisApp(repository: SettingsRepository) {
         }
         soundtrack.setMusic(settings.music && page != Page.LIBRARY, settings.musicSet, selected)
     }
-    LaunchedEffect(settings.sfxVolume) {
+    LaunchedEffect(effects, settings.sfxVolume) {
         effects.setVolume(settings.sfxVolume / 100f)
     }
 
@@ -123,12 +125,15 @@ fun TopentrisApp(repository: SettingsRepository) {
     BackHandler(enabled = page != Page.MENU && page != Page.GAME, onBack = onMenuBack)
 
     TopentrisTheme(settings.visualStyle) {
-        Surface(Modifier.fillMaxSize(), color = LocalVisuals.current.background) {
-            val world = if (LocalVisuals.current.digital) remember { VoidWorld() } else null
+        val visuals = LocalVisuals.current
+        Surface(Modifier.fillMaxSize(), color = visuals.background) {
+            val world = if (visuals.digital) remember { VoidWorld() } else null
             if (world != null) VoidBackground(world, soundtrack, settings.voidQuality, settings.voidMaxFps)
-            val lcdMusic = if (LocalVisuals.current.lcd) rememberLcdMusic(soundtrack) else null
+            val lcdMusic = if (visuals.lcd) rememberLcdMusic(soundtrack) else null
             CompositionLocalProvider(LocalWorld provides world, LocalLcdMusic provides lcdMusic) {
-                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize()
+                    .then(if (visuals.simple) Modifier.monolithBackground(page == Page.MENU, visuals.background) else Modifier)
+                    .safeDrawingPadding()) {
                     when (page) {
                         Page.LIBRARY -> LibraryScreen(packs, settings, onMenuBack) { id, builtIn ->
                             revision++
@@ -140,6 +145,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                             onLibrary = { page = Page.LIBRARY },
                             soundtrack = soundtrack,
                             onNewGame = { page = Page.MODES },
+                            savedScore = saved?.score,
                             onContinue = saved?.let { save ->
                                 {
                                     session = Session(
@@ -232,6 +238,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                                     showButtons = current.showButtons,
                                     dropSensitivity = settings.dropSensitivity,
                                     swipeSensitivity = settings.swipeSensitivity,
+                                    voidFieldTransparency = settings.voidFieldTransparency,
                                     prikolMode = current.prikolMode,
                                     prikolVolume = settings.prikolSfxVolume / 100f,
                                     resume = current.resume,

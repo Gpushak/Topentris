@@ -25,8 +25,9 @@ private val Play = FontFamily(
     Font(R.font.play_bold, FontWeight.Bold),
 )
 private val Unbounded = FontFamily(Font(R.font.unbounded_bold, FontWeight.Bold))
+internal val Monolith = FontFamily(Font(R.font.monolith))
 private val Tiny5 = FontFamily(Font(R.font.tiny5))
-private val DigitalTypography = typeface(Play)
+private val PlayTypography = typeface(Play)
 private val LcdTypography = typeface(Tiny5)
 
 private fun typeface(family: FontFamily) = Typography().run {
@@ -53,7 +54,6 @@ internal val VisualStyle.title: String
     get() = when (this) {
         VisualStyle.DIGITAL_VOID -> "Digital Void"
         VisualStyle.SIMPLE -> "Простой"
-        VisualStyle.NEON -> "Ночной неон"
         VisualStyle.OLIVE_LCD -> "Ретро"
     }
 
@@ -81,20 +81,15 @@ internal class Visuals(
     val simple = style == VisualStyle.SIMPLE
     val plateRadius = when (style) {
         VisualStyle.DIGITAL_VOID -> 15.dp
-        VisualStyle.SIMPLE -> 12.dp
-        VisualStyle.NEON -> 7.dp
+        VisualStyle.SIMPLE -> 14.dp
         VisualStyle.OLIVE_LCD -> 0.dp
     }
-    val displayFont = when {
-        digital -> Play
-        lcd -> Tiny5
-        else -> FontFamily.Default
-    }
-    val logoFont = if (digital) Unbounded else displayFont
-    val scoreFont = when {
-        digital -> Unbounded
-        lcd -> Tiny5
-        else -> FontFamily.Monospace
+    val displayFont = if (lcd) Tiny5 else Play
+    val logoFont = if (lcd) Tiny5 else Unbounded
+    val scoreFont = when (style) {
+        VisualStyle.SIMPLE -> Monolith
+        VisualStyle.DIGITAL_VOID -> Unbounded
+        VisualStyle.OLIVE_LCD -> Tiny5
     }
 
     fun piece(type: Piece): Color = when (style) {
@@ -109,23 +104,13 @@ internal class Visuals(
             Piece.GARBAGE -> Color(0xFF8E8E8E)
         }
         VisualStyle.SIMPLE -> when (type) {
-            Piece.I -> Color(0xFF3FCFDE)
-            Piece.O -> Color(0xFFE6C14A)
-            Piece.T -> Color(0xFFB06AD8)
-            Piece.S -> Color(0xFF5CBF63)
-            Piece.Z -> Color(0xFFDE5A5A)
-            Piece.J -> Color(0xFF5A7FDE)
-            Piece.L -> Color(0xFFE2923A)
-            Piece.GARBAGE -> GarbageBlockColor
-        }
-        VisualStyle.NEON -> when (type) {
-            Piece.I -> Color(0xFF69DFF0)
-            Piece.O -> Color(0xFFF2D973)
-            Piece.T -> Color(0xFFB095FF)
-            Piece.S -> Color(0xFF73E6A7)
-            Piece.Z -> Color(0xFFF582B1)
-            Piece.J -> Color(0xFF739CFF)
-            Piece.L -> Color(0xFFFFAF69)
+            Piece.I -> Color(0xFF27D4EB)
+            Piece.O -> Color(0xFFFFD343)
+            Piece.T -> Color(0xFFB36BFF)
+            Piece.S -> Color(0xFF51D379)
+            Piece.Z -> Color(0xFFF45163)
+            Piece.J -> Color(0xFF447AFA)
+            Piece.L -> Color(0xFFFF902E)
             Piece.GARBAGE -> GarbageBlockColor
         }
         VisualStyle.OLIVE_LCD -> when (type) {
@@ -140,22 +125,22 @@ private val GarbageBlockColor = Color(0xFF85888E)
 
 private val Simple = Visuals(
     style = VisualStyle.SIMPLE,
-    background = Color(0xFF101218),
-    panel = Color(0xFF161A24),
-    field = Color(0xFF1A1F2C),
-    grid = Color(0xFF2C3344),
-    accent = Color(0xFFE2A23A),
-    onAccent = Color(0xFF101218),
-    text = Color(0xFFE7ECF5),
-    muted = Color(0xFF8E98AB),
-    key = Color(0xFF222733),
-    keyPressed = Color(0xFF343C4E),
-    edge = Color(0xFF3C4558),
-    keyBase = Color(0xFF0B1018),
-    keyText = Color(0xFFE7ECF5),
-    drop = Color(0xFF795022),
-    dropText = Color(0xFFFFDEA2),
-    scrim = Color(0xC0101218),
+    background = Color(0xFF0D1228),
+    panel = Color(0xFF151F40),
+    field = Color(0xFF090F24),
+    grid = Color(0xFF202E4E),
+    accent = Color(0xFFFFCE50),
+    onAccent = Color(0xFF271C12),
+    text = Color(0xFFF6F8FF),
+    muted = Color(0xFFAEBFDF),
+    key = Color(0xFF293C69),
+    keyPressed = Color(0xFF23345E),
+    edge = Color(0xFF40527E),
+    keyBase = Color(0xFF080D20),
+    keyText = Color(0xFFF1F5FF),
+    drop = Color(0xFFFFCE50),
+    dropText = Color(0xFF271C12),
+    scrim = Color(0xBD05091A),
 )
 
 private val Digital = Visuals(
@@ -176,26 +161,6 @@ private val Digital = Visuals(
     drop = Color(0xFFDDDDDD),
     dropText = Color.Black,
     scrim = Color(0xAB000000),
-)
-
-private val Neon = Visuals(
-    style = VisualStyle.NEON,
-    background = Color(0xFF10101E),
-    panel = Color(0xFF18182C),
-    field = Color(0xFF0D1020),
-    grid = Color(0xFF242744),
-    accent = Color(0xFF73F6EC),
-    onAccent = Color(0xFF10212B),
-    text = Color(0xFFF4F4FF),
-    muted = Color(0xFFB0ACD0),
-    key = Color(0xFF22223B),
-    keyPressed = Color(0xFF36365A),
-    edge = Color(0xFF635485),
-    keyBase = Color(0xFF080813),
-    keyText = Color(0xFFF4F4FF),
-    drop = Color(0xFFA48BFF),
-    dropText = Color(0xFF1A0A3F),
-    scrim = Color(0xDC10101E),
 )
 
 private val OliveLcd = Visuals(
@@ -225,10 +190,9 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
     val visuals = when (style) {
         VisualStyle.SIMPLE -> Simple
         VisualStyle.DIGITAL_VOID -> Digital
-        VisualStyle.NEON -> Neon
         VisualStyle.OLIVE_LCD -> OliveLcd
     }
-    val baseScheme = darkColorScheme().copy(
+    val scheme = darkColorScheme().copy(
         primary = visuals.accent,
         onPrimary = visuals.onAccent,
         secondary = if (visuals.lcd) visuals.accent else visuals.text,
@@ -236,20 +200,14 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
         onBackground = visuals.text,
         surface = visuals.panel,
         onSurface = visuals.text,
+        secondaryContainer = visuals.field,
+        onSecondaryContainer = visuals.text,
+        surfaceContainerHigh = visuals.panel,
+        surfaceContainerHighest = visuals.key,
+        surfaceVariant = visuals.panel,
+        onSurfaceVariant = visuals.muted,
+        outline = visuals.edge,
     )
-    val scheme = if (visuals.lcd || visuals.digital) {
-        baseScheme.copy(
-            secondaryContainer = visuals.field,
-            onSecondaryContainer = visuals.text,
-            surfaceContainerHigh = visuals.panel,
-            surfaceContainerHighest = visuals.key,
-            surfaceVariant = visuals.panel,
-            onSurfaceVariant = visuals.muted,
-            outline = visuals.edge,
-        )
-    } else {
-        baseScheme
-    }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window
@@ -265,11 +223,7 @@ internal fun TopentrisTheme(style: VisualStyle, content: @Composable () -> Unit)
     CompositionLocalProvider(LocalVisuals provides visuals) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = when {
-                visuals.digital -> DigitalTypography
-                visuals.lcd -> LcdTypography
-                else -> MaterialTheme.typography
-            },
+            typography = if (visuals.lcd) LcdTypography else PlayTypography,
             content = content,
         )
     }

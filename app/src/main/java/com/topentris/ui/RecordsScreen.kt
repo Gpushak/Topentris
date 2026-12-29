@@ -53,7 +53,8 @@ fun RecordsScreen(
             Text("Сначала время, затем очки", color = visuals.muted)
         Text(subtitle, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.height(18.dp))
-        Column(Modifier.fillMaxWidth().voidGlass(panel = true).then(if (visuals.digital) Modifier.padding(12.dp) else Modifier)) {
+        Column(Modifier.fillMaxWidth().voidGlass(panel = true).then(if (visuals.simple) Modifier.monolithPanel().padding(10.dp)
+            else if (visuals.digital) Modifier.padding(12.dp) else Modifier)) {
             if (mode == GameMode.ZEN) {
                 if (records.zen.isEmpty()) {
                     Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
@@ -88,7 +89,7 @@ fun RecordsScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Plate(label = "Назад", onClick = onBack)
+        BackPlate(onBack)
     }
 }
 
@@ -97,6 +98,7 @@ private fun RecordGroup(title: String, scores: List<Int>, recent: Int? = null) {
     val visuals = LocalVisuals.current
     Text(
         title,
+        fontFamily = if (visuals.simple) visuals.displayFont else null,
         color = visuals.accent,
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
@@ -135,7 +137,7 @@ private fun RecordRow(place: Int, score: Int, detail: String? = null, highlight:
         Text(place.toString(), color = visuals.muted, fontFamily = FontFamily.Monospace)
         if (detail != null) Text(detail, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.weight(1f))
-        Text(formatScore(score), color = visuals.text, fontFamily = visuals.scoreFont, fontSize = 16.sp)
+        Text(formatScore(score), color = if (visuals.simple) visuals.accent else visuals.text, fontFamily = visuals.scoreFont, fontSize = 16.sp)
     }
 }
 

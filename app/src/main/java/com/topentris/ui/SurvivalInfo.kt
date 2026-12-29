@@ -76,7 +76,7 @@ private val demoEndAt = demoClearAt + DEMO_CLEAR_MS
 private val demoStack = listOf(Cell(1, 4), Cell(1, 5), Cell(1, 6), Cell(2, 6))
 
 private enum class DemoPhase(val caption: String) {
-    READY("Два деления слева — два ряда в ближайшей волне."),
+    READY("Шкала слева высотой в две клетки. В ближайшей волне два ряда."),
     WARNING("Дно мигает. Скоро поднимется волна."),
     RISING("На третьей вспышке поднимаются два ряда с общим зазором."),
     CLEARING("Заполни зазор, чтобы убрать две линии сразу."),
@@ -159,7 +159,7 @@ private fun SurvivalInfoRule(title: String, body: String) {
 @Composable
 private fun SurvivalDemo() {
     val visuals = LocalVisuals.current
-    val tiles = neonTiles(visuals)
+    val tiles = pieceTiles(visuals)
     val timeline = remember { Animatable(-1f) }
     var replay by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(false) }
@@ -172,7 +172,8 @@ private fun SurvivalDemo() {
             animate = ValueAnimator.areAnimatorsEnabled()
             timeline.snapTo(0f)
             if (animate) {
-                timeline.animateTo(demoEndAt, tween(demoEndAt.toInt(), easing = LinearEasing))
+                val end = if (visuals.digital) demoEndAt + FLOW_FILL_MS.toFloat() else demoEndAt
+                timeline.animateTo(end, tween(end.toInt(), easing = LinearEasing))
             } else {
                 delay(650)
                 timeline.snapTo(demoWaveAt)
@@ -303,14 +304,11 @@ private fun DrawScope.drawSurvivalDemo(
         val strength = survivalFlashStrength(progress, timeSinceRise, animate)
         if (strength > 0f) drawSurvivalGlow(origin, dimensions, cell, visuals, strength)
     }
-    repeat(3) { index ->
-        val position = Offset(origin.x - cell * 0.52f, bottom - (index + 1) * cell * 0.75f)
-        val segment = Size(cell * 0.29f, cell * 0.58f)
-        val radius = CornerRadius(if (visuals.lcd) 0f else 2.dp.toPx())
-        if (index < if (phase == DemoPhase.DONE) 1 else 2) {
-            drawRoundRect(visuals.accent, position, segment, radius)
-        } else {
-            drawRoundRect(visuals.muted, position, segment, radius, style = Stroke(1.dp.toPx()))
-        }
+    val pending = if (phase == DemoPhase.DONE) 1 else 2
+    val flowRows = when {
+        !animate || !visuals.digital || elapsedMs < demoWaveAt -> pending.toFloat()
+        phase == DemoPhase.DONE -> flowHeight(2f, 1f, (elapsedMs - demoEndAt).toDouble(), raised = false)
+        else -> flowHeight(2f, 2f, timeSinceRise, raised = true)
     }
+    drawSurvivalScale(origin.x, bottom, cell, 3, pending, visuals, flowRows)
 }

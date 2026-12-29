@@ -23,7 +23,21 @@ import com.topentris.audio.Soundtrack
 import kotlinx.coroutines.*
 import kotlin.math.*
 
-internal data class LcdPulse(val time: Float = 0f, val power: Float = .35f, val wave: Float = -1f)
+internal data class LcdPulse(
+    val time: Float = 0f,
+    val power: Float = .35f,
+    val wave: Float = -1f,
+    val kick: Float = 0f,
+    val snare: Float = 0f,
+    val hat: Float = 0f,
+    val bass: Float = 0f,
+    val energy: Float = 0f,
+    val melody: Float = 0f,
+    val stop: LcdStop = LcdStop(),
+) {
+    val blocks = (.86f * kick + .35f * snare + .32f * bass).coerceAtMost(1f)
+}
+
 internal val LocalLcdMusic = staticCompositionLocalOf<LcdMusic?> { null }
 
 internal class LcdMusic {
@@ -38,13 +52,13 @@ internal class LcdMusic {
     fun sample(tick: Long, pulse: LcdPulse) {
         meter = pulse
         if (previous < 0 || tick / 2 != previous / 2) menu = pulse
-        if (previous < 0 || tick / 3 != previous / 3) city = pulse
+        if (previous < 0 || tick / 3 != previous / 3 || pulse.stop.blend < 1f) city = pulse
         else if (city.wave != pulse.wave) city = city.copy(wave = pulse.wave)
         previous = tick
     }
 }
 
-internal fun lcdPulse(score: VoidScore?, ms: Int, time: Float): LcdPulse {
+internal fun lcdPulse(score: VoidScore?, ms: Int, time: Float, stop: LcdStop = LcdStop()): LcdPulse {
     if (score == null) return LcdPulse(time, .42f + .18f * sin(time * 1.6f))
     val drops = score["drop"]
     var i = drops.index(ms)
@@ -52,9 +66,17 @@ internal fun lcdPulse(score: VoidScore?, ms: Int, time: Float): LcdPulse {
     while (i > 0 && ms - drops.keys[i].ms <= 2500 && drops.keys[i].ms - drops.keys[i-1].ms < 5000) i--
     val age = drops.keys.getOrNull(i)?.let { ms - it.ms } ?: -1
     val wave = if (age in 0..2500) age / 2500f else -1f
-    val power = .12f + .35f * score["energy"].sample(ms) + .25f * score["bass"].sample(ms) +
-        .28f * score["kick"].pulse(ms, 210f)
-    return LcdPulse(time, power.coerceIn(0f,1f), wave)
+    val energy = score["energy"].sample(ms)
+    val bass = score["bass"].sample(ms)
+    val kick = score["kick"].pulse(ms, 172f)
+    return LcdPulse(
+        time, .12f + .35f * energy + .25f * bass + .28f * kick, wave,
+        kick = kick, bass = bass, energy = energy,
+        snare = score.lanes["snare"]?.pulse(ms, 141f) ?: 0f,
+        hat = score.lanes["hat"]?.pulse(ms, 96f) ?: 0f,
+        melody = score.lanes["melody"]?.sample(ms) ?: 0f,
+        stop = stop,
+    )
 }
 
 @Composable
@@ -65,26 +87,28 @@ internal fun rememberLcdMusic(soundtrack: Soundtrack): LcdMusic {
     LaunchedEffect(music, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var track: String? = null
-            var score: VoidScore? = null
+            var route: LcdRoute? = null
             var loading: Job? = null
             while (isActive) {
                 val playback = soundtrack.playback()
                 val current = playback.track
                 if (current != track) {
                     loading?.cancel()
-                    score = null
+                    route = null
                     track = current
                     if (current != null) loading = launch {
-                        score = withContext(Dispatchers.IO) {
+                        route = withContext(Dispatchers.IO) {
                             val file = if (current.startsWith("packs/")) null else previewFile(context, voidScoreId(current))
-                            VoidScore.load(context, current, file)
+                            VoidScore.load(context, current, file)?.let(::LcdRoute)
                         }
                     }
                 }
-                val valid = score?.takeIf { playback.playing && abs(it.duration-playback.durationMs) < 1000 }
+                val valid = route?.takeIf { abs(it.score.duration - playback.durationMs) < 1000 }
                 val tick = SystemClock.elapsedRealtime() * 24 / 1000
                 val pulse = if (ValueAnimator.areAnimatorsEnabled()) {
-                    lcdPulse(valid, playback.positionMs, (tick % 86400) / 24f)
+                    val ms = playback.positionMs
+                    if (valid == null) lcdPulse(null, ms, (tick % 86400) / 24f)
+                    else lcdPulse(valid.score, ms, ms / 1000f, valid.at(ms))
                 } else LcdPulse()
                 music.sample(tick, pulse)
                 val next = ((tick + 1) * 1000 + 23) / 24
@@ -124,11 +148,8 @@ internal fun LcdPanorama(title: String, subtitle: String, large: Boolean = false
                     val lit = sin(i * 13.3f + pulse.time * .95f) + pulse.power > .96f
                     if (lit && (i*47%354 !in 66..294)) drawRect(glow.copy(alpha = .65f), Offset((i*47%354)*sx, (i*31%74)*sy), Size(2*unit,2*unit))
                 }
-                for (i in 0..24) {
-                    if (sin(i*17f + pulse.time*1.5f) + pulse.power < .9f) continue
-                    val x = if (i<9) 6 + (i%3)*11 else 284 + (i%8)*9
-                    drawRect(glow, Offset(x*sx, (112+i%4*9)*sy), Size(2*sx,4*sy))
-                }
+                // The menu uses a wider crop of the same tower and chapels.
+                scale(sx, sy, Offset.Zero) { drawMoscowWindows(pulse, menu = true) }
                 val pivot = Offset(18.5f*sx, 85.5f*sy)
                 for (hand in 0..1) {
                     val angle = minutes * 2 * PI / (if (hand==0) 720 else 60)
@@ -149,58 +170,6 @@ internal fun LcdPanorama(title: String, subtitle: String, large: Boolean = false
                     shadow = Shadow(v.background, Offset(0f, 1f), 3f),
                 ),
                 lineHeight = 16.sp, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-internal fun DrawScope.drawLcdCity(image: ImageBitmap, pulse: LcdPulse, origin: Offset, board: Size) {
-    // Keep buildings square. Extra horizontal space goes to the repeating wall between towers.
-    val width = size.width.roundToInt()
-    val bottom = (origin.y + board.height).roundToInt()
-    val scale = minOf(size.width / 180, board.height / 215, max(origin.x / 26, board.height / 350))
-    if (scale <= 0f) return
-    val height = (305 * scale).roundToInt()
-    val top = bottom - height
-    val tower = (20 * scale).roundToInt()
-    val cathedral = (41 * scale).roundToInt()
-    val right = width - cathedral
-    clipRect(0f, origin.y, size.width, bottom.toFloat()) {
-        fun strip(source: Int, columns: Int, x: Int, pixels: Int) {
-            drawImage(image, srcOffset = IntOffset(source, 0), srcSize = IntSize(columns, 305),
-                dstOffset = IntOffset(x, top), dstSize = IntSize(pixels, height), filterQuality = FilterQuality.None)
-        }
-        strip(0, 20, 0, tower)
-        strip(139, 41, right, cathedral)
-        val span = (119 * scale).roundToInt().coerceAtMost(right - tower)
-        val middle = (tower + right - span) / 2
-        strip(20, 119, middle, span)
-        // Only repeat the undecorated section, so a seam never cuts through a spire.
-        val wall = (12 * scale).roundToInt().coerceAtLeast(1)
-        if (middle > tower) clipRect(tower.toFloat(), origin.y, middle.toFloat(), bottom.toFloat()) {
-            for (x in tower until middle step wall) strip(48, 12, x, wall)
-        }
-        if (middle + span < right) clipRect((middle + span).toFloat(), origin.y, right.toFloat(), bottom.toFloat()) {
-            for (x in middle + span until right step wall) strip(48, 12, x, wall)
-        }
-        for (i in 0 until 38) {
-            val x = if (i < 18) scale * when (i % 3) { 0 -> 3; 1 -> 8; else -> 14 }
-                else right + scale * (3 + i % 5 * 8)
-            val y = if (i < 18) 213 + i / 3 * 9 else 273 + (i - 18) / 5 * 7
-            if (sin(i*7f + pulse.time*1.3f) + pulse.power > .85f)
-                drawRect(glow, Offset(round(x), round(top+y*scale)), Size(round(scale), round(scale*3)))
-        }
-    }
-    drawRect(Color(0xFF111A15).copy(alpha=.78f),origin,board)
-    for (i in 0..56) {
-        val light = sin(i*13f+pulse.time*1.7f)
-        if (light > .58f) drawRect(glow.copy(alpha=(light-.58f)*(.28f+pulse.power*.36f)),
-            Offset(round(i*71%179*size.width/180), round(origin.y+i*43%174*board.height/305)),Size(round(scale*1.4f),round(scale*1.4f)))
-    }
-    if (pulse.wave >= 0) clipRect(origin.x,origin.y,origin.x+board.width,origin.y+board.height) {
-        for (i in 0..49) {
-            val y = board.height*(1.05f-pulse.wave*1.2f) + abs(25-i)*scale
-            for (j in 0..2) drawRect(glow.copy(alpha=.12f-j*.03f),
-                origin+Offset(i*board.width/50,round(y+j*scale*4)),Size(board.width/65,round(scale)))
         }
     }
 }

@@ -150,11 +150,12 @@ data class ControlConfig(
 )
 
 enum class VisualStyle {
-    SIMPLE, NEON, OLIVE_LCD, DIGITAL_VOID;
+    SIMPLE, OLIVE_LCD, DIGITAL_VOID;
 
     companion object {
         fun fromPreference(name: String?): VisualStyle = when (name) {
             "LCD" -> OLIVE_LCD
+            "NEON" -> SIMPLE
             else -> entries.firstOrNull { it.name == name } ?: DIGITAL_VOID
         }
     }
@@ -176,6 +177,11 @@ enum class VoidQuality(val title: String, val stars: Int, val sizeScale: Float, 
 object VoidFps {
     val range = 30..60
     const val DEFAULT = 60
+}
+
+object VoidTransparency {
+    const val DEFAULT = 15
+    fun alpha(percent: Int) = (100 - percent.coerceIn(0, 100)) / 100f
 }
 
 enum class MusicSet(val title: String) {
@@ -201,6 +207,7 @@ data class Settings(
     val customPack: String = "",
     val voidQuality: VoidQuality = VoidQuality.BALANCED,
     val voidMaxFps: Int = VoidFps.DEFAULT,
+    val voidFieldTransparency: Int = VoidTransparency.DEFAULT,
     val swipeSensitivity: Int = SwipeSensitivity.DEFAULT,
 ) {
     val configuration: GameplaySettings

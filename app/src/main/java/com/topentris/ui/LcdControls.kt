@@ -1,14 +1,17 @@
 package com.topentris.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +90,18 @@ internal fun PlayerIcon(id: Int, label: String) {
 }
 
 // Material retains touch, keyboard and accessibility behaviour, including continuous seeking.
+internal fun DrawScope.digitalTrack(v: Visuals, ratio: Float, enabled: Boolean = true) {
+    val start = Offset(10.dp.toPx(), center.y)
+    val end = Offset(size.width - start.x, center.y)
+    val thumb = start + (end - start) * ratio
+    drawLine(v.edge, start, end, 2.dp.toPx())
+    if (enabled) {
+        drawLine(v.text, start, thumb, 2.dp.toPx())
+        drawCircle(v.text.copy(alpha = .15f), 8.dp.toPx(), thumb)
+        drawCircle(v.text, 5.dp.toPx(), thumb)
+    }
+}
+
 @Composable
 internal fun ThemedSlider(
     value: Float,
@@ -95,22 +110,25 @@ internal fun ThemedSlider(
     modifier: Modifier = Modifier,
     steps: Int = 0,
     enabled: Boolean = true,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val v = LocalVisuals.current
-    val track = if (v.digital) modifier.drawWithContent {
+    val track = if (!v.lcd) modifier.drawWithContent {
         val range = valueRange.endInclusive - valueRange.start
         val ratio = if (range > 0) ((value - valueRange.start) / range).coerceIn(0f, 1f) else 0f
-        val start = Offset(10.dp.toPx(), center.y)
-        val end = Offset(size.width - start.x, center.y)
-        val thumb = start + (end - start) * ratio
-        drawLine(v.edge, start, end, 2.dp.toPx())
-        if (enabled) {
-            drawLine(v.text, start, thumb, 2.dp.toPx())
-            drawCircle(v.text.copy(alpha = .15f), 8.dp.toPx(), thumb)
-            drawCircle(v.text, 5.dp.toPx(), thumb)
+        if (v.digital) digitalTrack(v, ratio, enabled) else {
+            val inset = 12.dp.toPx().coerceAtMost(center.x)
+            val start = Offset(inset, center.y)
+            val end = Offset(size.width - inset, center.y)
+            val thumb = start + (end - start) * ratio
+            drawLine(v.edge, start, end, 4.dp.toPx(), StrokeCap.Round)
+            if (enabled) {
+                drawLine(v.accent, start, thumb, 4.dp.toPx(), StrokeCap.Round)
+                drawCircle(v.accent, 6.dp.toPx(), thumb)
+            }
         }
-    } else if (!v.lcd) modifier else modifier.drawWithContent {
+    } else modifier.drawWithContent {
         val ratio = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f,1f)
         val count = (size.width / 7.dp.toPx()).toInt().coerceAtLeast(1)
         val step = size.width / count
@@ -123,7 +141,7 @@ internal fun ThemedSlider(
         if (enabled) drawRect(v.text, Offset((size.width-w)*ratio, center.y-h/2-w/2), Size(w,h+w))
     }
     Slider(value, onValueChange, track, enabled, valueRange, steps = steps,
-        onValueChangeFinished = onValueChangeFinished)
+        interactionSource = interactionSource, onValueChangeFinished = onValueChangeFinished)
 }
 
 @Composable

@@ -6,8 +6,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlin.math.round
 import com.topentris.game.COLS
 import com.topentris.game.ClearedRow
@@ -27,11 +26,12 @@ internal fun lcdColumnStep(column: Int) = if (column in COLS / 2 - 2 until COLS 
 internal class LineClearAnimation(
     clearedRows: List<ClearedRow>,
     prikolMode: Boolean,
+    val animate: Boolean = true,
 ) {
     private val visibleRows = clearedRows.filter { it.y in 0 until ROWS }
     private val removedRows = clearedRows.map { it.y }.toSet()
     private val sourceDistances = IntArray(ROWS)
-    private val burst = if (prikolMode) PrikolLineBurst(clearedRows.map { it.y }) else null
+    private val burst = if (prikolMode && animate) PrikolLineBurst(clearedRows.map { it.y }) else null
 
     init {
         // The engine has already compacted the grid. Walk back to the original rows for drawing,
@@ -50,6 +50,7 @@ internal class LineClearAnimation(
     fun sourceDistance(destination: Int): Int = sourceDistances[destination]
 
     fun remainingFall(elapsed: Long): Float {
+        if (!animate) return if (elapsed < CLEAR_DURATION_NS) 1f else 0f
         val settle = ((elapsed - CLEAR_DURATION_NS).toFloat() / SETTLE_DURATION_NS).coerceIn(0f, 1f)
         val remaining = 1f - settle
         return remaining * remaining
@@ -69,8 +70,7 @@ internal class LineClearAnimation(
             val start = origin + Offset(0f, row.y * cell)
             when (visuals.style) {
                 VisualStyle.DIGITAL_VOID -> whiteClear(row, start, cell, progress, visuals)
-                VisualStyle.SIMPLE -> squeeze(row, start, cell, progress, visuals)
-                VisualStyle.NEON -> pulse(row, start, cell, progress, visuals, tiles)
+                VisualStyle.SIMPLE -> splitClear(row, start, cell, if (animate) progress else 0f, visuals, tiles, animate)
                 VisualStyle.OLIVE_LCD -> afterglow(row, start, cell, lcdClearStep(elapsed), visuals)
             }
         }
@@ -78,58 +78,57 @@ internal class LineClearAnimation(
     }
 }
 
-private fun DrawScope.squeeze(row: ClearedRow, start: Offset, cell: Float, progress: Float, visuals: Visuals) {
-    val remaining = 1f - progress
-    val height = (remaining * remaining).coerceAtLeast(0.045f)
-    val center = start + Offset(0f, cell * 0.5f)
-    val opacity = (remaining * 5f).coerceAtMost(1f)
-    scale(1f, height, pivot = center) {
-        row.pieces.forEachIndexed { col, piece ->
-            block(start.x + col * cell, start.y, cell, piece, visuals, tiles = null, opacity = opacity)
-        }
-    }
-    drawLine(
-        Color(0xFFFFF2BF).copy(alpha = 0.55f * remaining),
-        center + Offset(cell * 0.04f, 0f),
-        center + Offset(cell * (COLS - 0.04f), 0f),
-        strokeWidth = cell * 0.06f,
-    )
+// Leave a short interval for the intact line to light up before the cut starts.
+private const val CUT_START = .12f
+internal fun cutReach(progress: Float) = ((progress - CUT_START) / (1f - CUT_START)).coerceIn(0f, 1f)
+
+internal fun cutTimeMs(column: Int): Float {
+    val distance = kotlin.math.abs(column + .5f - COLS / 2f) / (COLS / 2f)
+    return (CUT_START + (1f - CUT_START) * distance) * (CLEAR_DURATION_NS / 1_000_000f)
 }
 
-private fun DrawScope.pulse(
+private fun DrawScope.splitClear(
     row: ClearedRow,
     start: Offset,
     cell: Float,
     progress: Float,
     visuals: Visuals,
     tiles: ImageBitmap?,
+    animate: Boolean,
 ) {
-    val head = (COLS + 1.16f) * progress - 0.25f
-    row.pieces.forEachIndexed { col, piece ->
-        if (col + 0.5f > head) block(start.x + col * cell, start.y, cell, piece, visuals, tiles)
+    val half = COLS * cell / 2
+    val mid = start.x + half
+    val reach = half * cutReach(progress)
+    val bottom = start.y + cell
+    val edge = minOf(cell * .16f, half - reach)
+    val flash = (1f - progress * 2.2f).coerceAtLeast(0f)
+    val gold = visuals.accent
+    val white = Color(0xFFFFF9DE)
+    for (side in 0..1) {
+        val left = if (side == 0) start.x else mid + reach
+        val right = if (side == 0) mid - reach else mid + half
+        clipRect(left, start.y, right, bottom) {
+            row.pieces.forEachIndexed { col, piece ->
+                val x = start.x + col * cell
+                if (x >= right || x + cell <= left) return@forEachIndexed
+                block(x, start.y, cell, piece, visuals, tiles)
+            }
+            if (animate) {
+                drawRect(white, Offset(left, start.y), Size(right - left, cell), alpha = .42f * flash)
+                val x = if (side == 0) right - edge else left
+                drawRect(gold, Offset(x - edge, start.y), Size(edge * 3, cell), alpha = .65f)
+                drawRect(white, Offset(x, start.y), Size(edge, cell))
+            }
+        }
     }
-    val centerY = start.y + cell * 0.5f
-    val left = start.x + cell * (head - 2.8f)
-    val right = start.x + cell * (head + 0.23f)
-    val opacity = ((1f - progress) * 6f).coerceAtMost(1f)
-    drawRect(
-        brush = Brush.horizontalGradient(
-            0f to visuals.drop.copy(alpha = 0f),
-            0.70f to visuals.drop.copy(alpha = 0.44f),
-            0.92f to visuals.accent.copy(alpha = 0.8f),
-            1f to visuals.accent.copy(alpha = 0f),
-            startX = left,
-            endX = right,
-        ),
-        topLeft = Offset(left, centerY - cell * 0.25f),
-        size = Size(right - left, cell * 0.5f),
-        alpha = opacity,
+    if (reach <= 0f) return
+    val fade = ((1f - progress) * 3f).coerceAtMost(1f)
+    val glow = Brush.verticalGradient(
+        0f to gold.copy(alpha = 0f), .5f to gold, 1f to gold.copy(alpha = 0f),
+        startY = start.y, endY = bottom,
     )
-    drawRect(
-        Color(0xFFECFFFF).copy(alpha = opacity),
-        Offset(start.x + cell * (head - 0.23f), centerY - cell * 0.05f),
-        Size(cell * 0.42f, cell * 0.1f),
-    )
+    drawRect(glow, Offset(mid - reach, start.y), Size(2 * reach, cell), alpha = .62f * fade)
+    drawRect(white, Offset(mid - reach, start.y + cell * .45f), Size(2 * reach, cell * .1f), alpha = fade)
 }
 
 private fun DrawScope.afterglow(

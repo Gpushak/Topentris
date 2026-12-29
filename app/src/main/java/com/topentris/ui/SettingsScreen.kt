@@ -65,7 +65,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val visuals = LocalVisuals.current
-    SettingsPage("Настройки") {
+    val fieldPreview = remember(settings.voidFieldTransparency) { FieldPreview(settings.voidFieldTransparency) }
+    SettingsPage("Настройки", Modifier.previewField(fieldPreview)) {
         Fold("Звук") {
             ToggleRow(
                 label = "Музыка",
@@ -149,10 +150,14 @@ fun SettingsScreen(
                     range = VoidFps.range.first.toFloat()..VoidFps.range.last.toFloat(),
                     steps = VoidFps.range.last - VoidFps.range.first - 1,
                 ) { fps -> edit { it.copy(voidMaxFps = fps) } }
+                FieldTransparencySlider(fieldPreview) { percent ->
+                    edit { it.copy(voidFieldTransparency = percent) }
+                }
             }
             ToggleRow(
                 label = "Всплывающие очки",
-                hint = "Цифра поднимается и гаснет. Если закрыто четыре линии, рядом появляется «Тетрис!».",
+                hint = if (visuals.simple) "Над блоками появятся заработанные очки. За четыре линии — «Тетрис!»."
+                    else "Цифра поднимается и гаснет. Если закрыто четыре линии, рядом появляется «Тетрис!».",
                 checked = settings.scorePopups,
             ) { value ->
                 edit { it.copy(scorePopups = value) }
@@ -206,7 +211,7 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Plate(label = "Назад", onClick = onBack)
+        BackPlate(onBack)
         Spacer(Modifier.height(28.dp))
         ToggleRow(label = PrikolModeTitle, checked = settings.prikolMode) { value ->
             edit { it.copy(prikolMode = value) }
@@ -390,16 +395,16 @@ fun RulesSettingsScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Plate(label = "Назад", onClick = onBack)
+        BackPlate(onBack)
     }
 }
 
 @Composable
-private fun SettingsPage(title: String, content: @Composable SettingsSections.() -> Unit) {
+private fun SettingsPage(title: String, modifier: Modifier = Modifier, content: @Composable SettingsSections.() -> Unit) {
     val visuals = LocalVisuals.current
     val sections = remember { SettingsSections() }
     Column(
-        Modifier
+        modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),

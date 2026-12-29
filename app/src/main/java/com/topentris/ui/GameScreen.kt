@@ -14,9 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +34,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,17 +49,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.unit.IntSize
 import com.topentris.R
-import com.topentris.game.VisualStyle
-import androidx.compose.ui.graphics.drawscope.Stroke
+import com.topentris.game.VoidTransparency
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -69,13 +62,12 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -134,6 +126,7 @@ internal fun GameScreen(
     showButtons: Boolean,
     dropSensitivity: Int,
     swipeSensitivity: Int,
+    voidFieldTransparency: Int,
     prikolMode: Boolean,
     prikolVolume: Float,
     resume: MatchSave?,
@@ -148,16 +141,22 @@ internal fun GameScreen(
     val world = LocalWorld.current
     val music = LocalLcdMusic.current
     val lcd = if (visuals.lcd) {
-        val image = ImageBitmap.imageResource(R.drawable.lcd_moscow)
+        val cities = rememberLcdCities()
         // A successful training task opens the next board while its fireworks are still visible.
         val salute = remember { LcdSalute() }
-        remember(sessionId, image) { LcdMotion(image, salute) }
+        remember(sessionId, cities) { LcdMotion(cities, salute) }
     } else null
     var recordsOpen by remember(sessionId) { mutableStateOf(false) }
     var fillFinished by remember(sessionId) { mutableStateOf(false) }
-    val voidFeedback = remember(sessionId, world) { world?.let { VoidFeedback() } }
+    val feedback = remember(sessionId, world, visuals.simple) {
+        if (world != null || visuals.simple) VoidFeedback() else null
+    }
+    val monolith = if (visuals.simple) {
+        val measurer = rememberTextMeasurer()
+        remember(sessionId, measurer) { MonolithEffects(measurer) }
+    } else null
     val dust = remember(sessionId) { androidx.compose.runtime.mutableStateListOf<VoidDust>() }
-    val tiles = neonTiles(visuals)
+    val tiles = pieceTiles(visuals)
     val voidCache = if (visuals.digital) remember { VoidFieldCache() } else null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,6 +191,12 @@ internal fun GameScreen(
     var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
     var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
     var survivalRiseElapsedMs by remember(sessionId) { mutableDoubleStateOf(SURVIVAL_FLASH_MS) }
+    val flow = remember(sessionId, visuals.digital) {
+        snap.survival?.takeIf { visuals.digital }?.let {
+            SurvivalFlow(if (it.elapsedMs == 0.0 && ValueAnimator.areAnimatorsEnabled()) 0 else it.pendingRows)
+        }
+    }
+    var flowRows by remember(flow) { mutableFloatStateOf(flow?.initialHeight ?: 0f) }
     val gameOver = snap.state == PlayState.GAME_OVER || (lineClear != null && engine.playState == PlayState.GAME_OVER)
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember(lifecycleOwner) {
@@ -206,8 +211,7 @@ internal fun GameScreen(
     board.splitRotate = splitRotate
     val controlsState = rememberUpdatedState(controls)
     val popupsEnabled = rememberUpdatedState(scorePopups)
-    var floaters by remember(sessionId) { mutableStateOf(emptyList<ScoreFloater>()) }
-    var clock by remember(sessionId) { mutableLongStateOf(0L) }
+    var lcdGain by remember(sessionId) { mutableStateOf<LcdGain?>(null) }
     var recordPlace by remember(sessionId) { mutableStateOf<Int?>(null) }
     var scoreSent by remember(sessionId) { mutableStateOf(false) }
 
@@ -242,17 +246,11 @@ internal fun GameScreen(
     }
     fun showScoreGain(next: GameSnapshot, now: Long) {
         if (!popupsEnabled.value || next.popupPoints <= 0) return
-        if (voidFeedback != null) {
-            voidFeedback.award(next.popupPoints)
-            return
+        when {
+            monolith != null -> monolith.award(next, ValueAnimator.areAnimatorsEnabled())
+            lcd != null -> lcdGain = LcdGain(next.popupPoints, next.clearedLines >= 4, now)
+            else -> feedback?.award(next.popupPoints)
         }
-        clock = now
-        floaters = floaters + ScoreFloater(
-            points = next.popupPoints,
-            tetris = next.clearedLines >= 4,
-            row = next.popupRow,
-            born = now,
-        )
     }
     fun pauseMatch() {
         engine.pause()
@@ -296,15 +294,16 @@ internal fun GameScreen(
         resumeSeconds = null
     }
 
-    LaunchedEffect(engine, lcd) {
+    LaunchedEffect(engine, lcd, feedback, flow, monolith) {
+        fun advanceFlow(dt: Double, state: GameSnapshot, raised: Boolean) {
+            if (flow == null) return
+            val progress = state.survival ?: return
+            flowRows = flow.advance(dt, progress.pendingRows, raised, ValueAnimator.areAnimatorsEnabled())
+        }
         var last = 0L
         while (true) {
             withFrameNanos { now ->
-                if (floaters.isNotEmpty()) {
-                    clock = now
-                    val alive = floaters.filter { now - it.born < POPUP_LIFE_NS }
-                    if (alive.size != floaters.size) floaters = alive
-                }
+                lcdGain?.let { if (now - it.born >= POPUP_LIFE_NS) lcdGain = null }
                 val finishingTraining = training != null &&
                     snap.state == PlayState.GAME_OVER && engine.trainingWon
                 if (!foreground || (snap.state != PlayState.PLAYING && !finishingTraining)) {
@@ -315,16 +314,18 @@ internal fun GameScreen(
                 val dt = if (last == 0L) 16.0 else elapsed.coerceAtMost(100_000_000L) / 1_000_000.0
                 last = now
                 lcd?.advance(elapsed / 1_000_000f)
+                monolith?.advance(elapsed / 1_000_000f)
                 if (finishingTraining) return@withFrameNanos
                 if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
                     survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
                 }
-                voidFeedback?.advance(elapsed / 1_000_000f)
+                feedback?.advance(elapsed / 1_000_000f)
                 if (dust.isNotEmpty()) {
                     for (cloud in dust) cloud.elapsed += elapsed
                     dust.removeAll { it.elapsed > CLEAR_DURATION_NS + 3_000_000_000L }
                 }
                 if (lineClear != null) {
+                    advanceFlow(dt, snap, false)
                     live.bufferClear(das, dt, controlsState.value)
                     if (engine.playState == PlayState.PLAYING) prikolEffects?.advance(dt)
                     lineClearElapsed += elapsed
@@ -351,13 +352,17 @@ internal fun GameScreen(
                 }
                 if (next.state == PlayState.PLAYING) prikolEffects?.advance(dt)
                 val waveRaised = next.survivalRise != snap.survivalRise
-                if (world != null && (waveRaised || Feedback.LOCK in next.feedback)) {
-                    world.impact = if (next.clearedLines > 0) 1f else .42f
-                    voidFeedback?.land(
-                        if (waveRaised) emptyList() else engine.lastPlacement,
-                        clearing = next.clearedLines > 0,
-                        dropDistance = if (next.state == PlayState.PLAYING) engine.hardDropDistance else 0,
-                    )
+                advanceFlow(dt, next, waveRaised)
+                if (feedback != null && (waveRaised || Feedback.LOCK in next.feedback)) {
+                    world?.impact = if (next.clearedLines > 0) 1f else .42f
+                    val distance = if (next.state == PlayState.PLAYING && !waveRaised) engine.hardDropDistance else 0
+                    if (world != null || distance > 0 && ValueAnimator.areAnimatorsEnabled()) {
+                        feedback.land(
+                            if (waveRaised) emptyList() else engine.lastPlacement,
+                            clearing = next.clearedLines > 0,
+                            dropDistance = distance,
+                        )
+                    }
                 }
                 if (waveRaised) {
                     survivalRiseElapsedMs = 0.0
@@ -368,7 +373,9 @@ internal fun GameScreen(
                     effects.playSurvivalWarning()
                 }
                 if (next.clearedRowContents.isNotEmpty() && !waveRaised) {
-                    lineClear = LineClearAnimation(next.clearedRowContents, prikolMode)
+                    val animate = monolith == null || ValueAnimator.areAnimatorsEnabled()
+                    lineClear = LineClearAnimation(next.clearedRowContents, prikolMode, animate)
+                    if (animate) monolith?.clear(next.clearedRowContents)
                     if (world != null) dust.add(VoidDust(next.clearedRowContents))
                     lineClearElapsed = 0L
                     live.discardActions()
@@ -478,18 +485,18 @@ internal fun GameScreen(
                     fontSize = 12.sp,
                 )
             }
-            ConsoleFrame(Modifier.weight(1f).fillMaxWidth(), visuals) {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
                 InfoBar(
                     displayed,
                     holdEnabled = rules.hold,
                     tiles = tiles,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (visuals.simple) 10.dp else 4.dp, vertical = 4.dp),
                 )
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = if (visuals.simple) 2.dp else 3.dp),
+                        .then(if (visuals.simple) Modifier.padding(6.dp) else Modifier.padding(horizontal = 3.dp)),
                 ) {
                     Canvas(
                         Modifier
@@ -497,6 +504,7 @@ internal fun GameScreen(
                             .pointerInput(sessionId, playing, dropSensitivity, swipeSensitivity) {
                                 if (playing) watchField(live, board, dropSensitivity, swipeSensitivity)
                             }
+                            .then(if (visuals.simple) Modifier.monolithWell(snap.survival != null) else Modifier)
                             .survivalIndicatorSemantics(snap.survival),
                     ) {
                         val clear = lineClear
@@ -506,13 +514,14 @@ internal fun GameScreen(
                         drawField(
                             displayed, prikolMode, visuals, tiles, clear,
                             if (clear == null) 0L else lineClearElapsed,
-                            survivalRiseElapsedMs, world?.frame, voidCache,
+                            survivalRiseElapsedMs, flowRows, world?.frame, voidCache, voidFieldTransparency,
                             if (showingSolution) emptyList() else dust,
-                            if (showingSolution) null else voidFeedback, scorePopups, lcd,
+                            if (showingSolution) null else feedback, scorePopups, lcd,
+                            if (showingSolution) null else monolith,
                         )
                     }
                     if (!showingSolution && visuals.lcd && scorePopups) {
-                        floaters.lastOrNull()?.let { gain ->
+                        lcdGain?.let { gain ->
                             val points = "+${formatScore(gain.points)}"
                             val shape = RoundedCornerShape(4.dp)
                             Text(
@@ -530,8 +539,6 @@ internal fun GameScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                    } else if (!showingSolution && !visuals.lcd && voidFeedback == null) {
-                        ScoreFloaters(floaters, clock, snap.survival != null, Modifier.fillMaxSize())
                     }
                 }
             }
@@ -588,10 +595,15 @@ internal fun GameScreen(
         if (seconds != null) {
             ResumeCountdown(seconds)
         } else if (snap.state == PlayState.PAUSED) {
-            Overlay(title = "Пауза", detail = "Партия на паузе") {
-                Plate(label = "Продолжить", accent = true, centered = visuals.lcd || visuals.digital, onClick = { resumeSeconds = 3 })
-                Plate(label = if (training == null) "Заново" else "Повторить", centered = visuals.lcd || visuals.digital, onClick = onRestart)
-                Plate(label = if (training == null) "В меню" else "К заданиям", centered = visuals.lcd || visuals.digital, onClick = { leave() })
+            val detail = when {
+                !visuals.simple -> "Партия на паузе"
+                training != null -> "${training.kind.title} · задание ${training.task}"
+                else -> "${mode.title} · счёт ${formatScore(snap.score)}"
+            }
+            Overlay(title = "Пауза", detail = detail) {
+                Plate(label = "Продолжить", accent = true, centered = true, onClick = { resumeSeconds = 3 })
+                Plate(label = if (training == null) "Заново" else "Повторить", centered = true, onClick = onRestart)
+                Plate(label = if (training == null) "В меню" else "К заданиям", centered = true, onClick = { leave() })
                 MusicPlayer(soundtrack, compact = visuals.lcd)
             }
         } else if (training == null && snap.state == PlayState.GAME_OVER && lcd != null) {
@@ -601,7 +613,7 @@ internal fun GameScreen(
         } else if (training == null && snap.state == PlayState.GAME_OVER) {
             val place = recordPlace
             val detail = buildString {
-                if (visuals.digital) append("Линии ") else {
+                if (visuals.digital || visuals.simple) append("Линии ") else {
                     append("Счёт ")
                     append(formatScore(snap.score))
                     append("  ·  линии ")
@@ -618,25 +630,10 @@ internal fun GameScreen(
                 }
             }
             Overlay(title = "Конец партии", detail = detail, score = snap.score) {
-                Plate(label = "Заново", accent = true, centered = visuals.digital, onClick = onRestart)
+                Plate(label = "Заново", accent = true, centered = visuals.digital || visuals.simple, onClick = onRestart)
                 if (visuals.digital) Plate("Рекорды", centered = true) { recordsOpen = true }
-                Plate(label = "В меню", centered = visuals.digital, onClick = { leave() })
+                Plate(label = "В меню", centered = visuals.digital || visuals.simple, onClick = { leave() })
             }
-        }
-    }
-}
-
-@Composable
-private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composable ColumnScope.() -> Unit) {
-    if (visuals.simple || visuals.digital || visuals.lcd) {
-        Column(modifier, content = content)
-        return
-    }
-    BoxWithConstraints(modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, (maxHeight - 108.dp).coerceAtLeast(0.dp) / 2 + 20.dp)
-        Column(Modifier.width(width).fillMaxHeight()) {
-            GameWordmark(visuals, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp))
-            Column(Modifier.fillMaxWidth().weight(1f), content = content)
         }
     }
 }
@@ -646,19 +643,25 @@ private fun ConsoleFrame(modifier: Modifier, visuals: Visuals, content: @Composa
 private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
     val panelShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 6.dp)
-    val slotShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 4.dp)
+    val slotShape = RoundedCornerShape(if (visuals.lcd) 0.dp else if (visuals.simple) 7.dp else 4.dp)
     val panelColor = if (visuals.lcd) lerp(visuals.field, visuals.grid, 0.35f) else visuals.panel
-    val panel = if (visuals.digital) Modifier else Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
+    val panel = when {
+        visuals.digital -> Modifier
+        visuals.simple -> Modifier.monolithPanel()
+        else -> Modifier.background(panelColor, panelShape).border(1.dp, visuals.edge, panelShape)
+    }
     val label = TextStyle(
         color = if (visuals.lcd) visuals.text else visuals.muted,
         fontFamily = visuals.displayFont,
-        fontSize = if (visuals.lcd) 13.sp else 11.sp,
+        fontSize = if (visuals.lcd) 13.sp else if (visuals.simple) 12.sp else 11.sp,
+        fontWeight = if (visuals.simple) FontWeight.Bold else null,
         lineHeight = 14.sp,
     )
     val slotHeight = 27.dp
     Column(modifier.voidGlass(panel = true, radius = 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(
-            Modifier.fillMaxWidth().then(panel).padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().then(if (visuals.simple) Modifier else panel)
+                .padding(horizontal = 6.dp, vertical = if (visuals.simple) 3.dp else 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -671,8 +674,8 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                 ) else label)
                 Text(
                     formatScore(snap.score),
-                    color = visuals.text,
-                    fontSize = 18.sp,
+                    color = if (visuals.simple) visuals.accent else visuals.text,
+                    fontSize = if (visuals.simple) 22.sp else 18.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = visuals.scoreFont,
@@ -696,16 +699,27 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                     )
                 }
             }
-            Text(
-                "Ур. ${snap.level} · Лин. ${snap.lines}",
-                modifier = Modifier.align(Alignment.CenterVertically),
-                style = label,
-            )
+            if (visuals.simple) {
+                Row(Modifier.align(Alignment.CenterVertically), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val stat = label.copy(color = visuals.text, fontSize = 16.sp, lineHeight = 18.sp)
+                    Text(if (snap.survival == null) "Уровень" else "Ур.", style = label)
+                    Text(snap.level.toString(), style = stat)
+                    Text("Линии", Modifier.padding(start = 7.dp), style = label)
+                    Text(snap.lines.toString(), style = stat)
+                }
+            } else {
+                Text(
+                    "Ур. ${snap.level} · Лин. ${snap.lines}",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = label,
+                )
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (visuals.simple) 8.dp else 4.dp)) {
             if (holdEnabled) {
                 Column(
-                    Modifier.widthIn(min = 48.dp).then(panel).padding(4.dp),
+                    Modifier.widthIn(min = if (visuals.simple) 56.dp else 48.dp).then(panel).padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -715,22 +729,29 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                         heldPiece,
                         dim = snap.holdUsed,
                         tiles = tiles,
-                        modifier = Modifier.width(34.dp).height(slotHeight).semantics {
+                        modifier = Modifier.width(if (visuals.simple) 44.dp else 34.dp).height(slotHeight)
+                            .then(if (visuals.simple) Modifier.background(visuals.field, slotShape) else Modifier).semantics {
                             contentDescription = heldPiece?.let { "В запасе фигура ${it.name}" } ?: "Запас пуст"
                         },
                     )
                 }
             }
             Column(
-                Modifier.weight(1f).then(panel).padding(4.dp),
+                Modifier.weight(1f).then(panel).padding(horizontal = if (visuals.simple) 8.dp else 4.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text("Дальше", modifier = Modifier.padding(start = 2.dp), style = label)
-                Row(Modifier.fillMaxWidth().height(slotHeight), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                val single = visuals.simple && snap.queue.size == 1
+                Text("Дальше", modifier = if (single) Modifier.align(Alignment.CenterHorizontally) else Modifier.padding(start = 2.dp), style = label)
+                Row(Modifier.fillMaxWidth().height(slotHeight),
+                    horizontalArrangement = if (single) Arrangement.Center else Arrangement.spacedBy(3.dp)) {
                     snap.queue.forEachIndexed { index, piece ->
                         val next = index == 0
-                        val size = if (snap.queue.size == 1) Modifier.width(42.dp) else Modifier.weight(1f)
-                        val slotColor = if (visuals.digital) Color.Transparent else if (next) lerp(visuals.field, visuals.accent, 0.16f) else visuals.field
+                        val size = if (snap.queue.size == 1) Modifier.width(if (single) 60.dp else 42.dp) else Modifier.weight(1f)
+                        val slotColor = when {
+                            visuals.digital -> Color.Transparent
+                            next -> lerp(visuals.field, visuals.accent, if (visuals.simple) .08f else .16f)
+                            else -> visuals.field
+                        }
                         val outline = if (next) Modifier.border(1.dp, if (visuals.digital) visuals.edge else visuals.accent, slotShape) else Modifier
                         MiniPiece(
                             piece,
@@ -749,63 +770,15 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
     }
 }
 
-@Composable
-private fun ScoreFloaters(floaters: List<ScoreFloater>, now: Long, survival: Boolean, modifier: Modifier) {
-    if (floaters.isEmpty()) return
-    val visuals = LocalVisuals.current
-    val density = LocalDensity.current
-    BoxWithConstraints(modifier) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val metrics = fieldMetrics(widthPx, heightPx, survival)
-        floaters.forEach { floater ->
-            val age = ((now - floater.born).coerceAtLeast(0L) / 1_000_000f) / (POPUP_LIFE_NS / 1_000_000f)
-            val t = age.coerceIn(0f, 1f)
-            val fade = if (t < 0.4f) 1f else ((1f - t) / 0.6f).coerceIn(0f, 1f)
-            val pop = if (t < 0.12f) 0.72f + 0.28f * (t / 0.12f) else 1f
-            val rise = t * metrics.cell * 1.8f
-            val top = metrics.top + floater.row.coerceIn(0, ROWS - 1) * metrics.cell - rise
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .offset { IntOffset(0, top.roundToInt()) }
-                    .graphicsLayer {
-                        alpha = fade
-                        scaleX = pop
-                        scaleY = pop
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (floater.tetris) {
-                    Text("Тетрис!", color = visuals.accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    text = "+${formatScore(floater.points)}",
-                    color = visuals.text,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = visuals.scoreFont,
-                )
-            }
-        }
-    }
-}
-
-private data class ScoreFloater(
-    val points: Int,
-    val tetris: Boolean,
-    val row: Int,
-    val born: Long,
-)
-
+private data class LcdGain(val points: Int, val tetris: Boolean, val born: Long)
 private const val POPUP_LIFE_NS = 1_000_000_000L
 
 @Composable
-internal fun neonTiles(visuals: Visuals): ImageBitmap? =
-    if (visuals.style == VisualStyle.NEON) ImageBitmap.imageResource(R.drawable.neon_tiles) else null
+internal fun pieceTiles(visuals: Visuals): ImageBitmap? =
+    if (visuals.simple) ImageBitmap.imageResource(R.drawable.monolith_tiles) else null
 
 @Composable
-private fun MiniPiece(piece: Piece?, dim: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
+internal fun MiniPiece(piece: Piece?, dim: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
     Canvas(modifier) {
         val shown = piece ?: return@Canvas
@@ -917,18 +890,17 @@ private fun Overlay(
                 .padding(horizontal = if (visuals.lcd) 34.dp else 28.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .background(visuals.panel, RoundedCornerShape(if (visuals.simple) 16.dp else visuals.plateRadius))
+                .background(visuals.panel, RoundedCornerShape(visuals.plateRadius))
                 .then(if (visuals.lcd) Modifier.border(2.dp, Color(0xFF718269))
-                    else if (visuals.digital) Modifier.border(1.dp, visuals.edge, RoundedCornerShape(visuals.plateRadius))
-                    else Modifier)
+                    else Modifier.border(1.dp, visuals.edge, RoundedCornerShape(visuals.plateRadius)))
                 .padding(horizontal = 20.dp, vertical = if (visuals.lcd) 14.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (visuals.lcd) 8.dp else 10.dp),
-            horizontalAlignment = if (visuals.lcd) Alignment.CenterHorizontally else Alignment.Start,
+            horizontalAlignment = if (visuals.lcd || visuals.simple) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-            if (visuals.digital) ScreenTitle(title)
+            if (visuals.digital || visuals.simple) ScreenTitle(title)
             else Text(title, color = visuals.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            if (visuals.digital && score != null) {
-                Text(formatScore(score), color = visuals.text, fontFamily = visuals.scoreFont,
+            if ((visuals.digital || visuals.simple) && score != null) {
+                Text(formatScore(score), color = if (visuals.simple) visuals.accent else visuals.text, fontFamily = visuals.scoreFont,
                     fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
             }
             if (!visuals.digital || score != null) Text(detail, color = visuals.muted, fontSize = 15.sp)
@@ -962,12 +934,15 @@ private fun DrawScope.drawField(
     lineClear: LineClearAnimation?,
     elapsed: Long,
     survivalRiseElapsedMs: Double,
+    flowRows: Float,
     frame: VoidFrame?,
     voidCache: VoidFieldCache?,
+    voidFieldTransparency: Int,
     dust: List<VoidDust>,
     voidFeedback: VoidFeedback?,
     scorePopups: Boolean,
     lcd: LcdMotion?,
+    monolith: MonolithEffects?,
 ) {
     val metrics = fieldMetrics(size.width, size.height, snap.survival != null)
     if (metrics.cell <= 1f) return
@@ -975,25 +950,11 @@ private fun DrawScope.drawField(
     val dimensions = Size(metrics.cell * COLS, metrics.cell * ROWS)
     val playing = snap.state == PlayState.PLAYING
     val animateSurvival = snap.survival != null && ValueAnimator.areAnimatorsEnabled()
-    if (lcd != null) drawLcdCity(lcd.city, lcd.frozen, origin, dimensions)
+    if (lcd != null) drawLcdCity(lcd.cities, lcd.frozen, origin, dimensions, snap.survival != null)
     val survival = snap.survival
-    survival?.let { drawSurvivalIndicator(metrics, it, visuals, playing && animateSurvival) }
+    survival?.let { drawSurvivalIndicator(metrics, it, visuals, playing && animateSurvival, flowRows) }
     val usePrikolColors = prikolMode && visuals.simple
-    if (lcd == null) drawRoundRect(
-        color = if (usePrikolColors) Color(0xFF301034) else visuals.field,
-        topLeft = origin,
-        size = dimensions,
-        cornerRadius = CornerRadius(6f),
-    )
-    val grid = if (usePrikolColors) Color(0xFF6C2769) else visuals.grid
-    for (column in 0..COLS) {
-        val x = metrics.left + column * metrics.cell
-        drawLine(grid, Offset(x, metrics.top), Offset(x, metrics.top + metrics.cell * ROWS), strokeWidth = 1f)
-    }
-    for (row in 0..ROWS) {
-        val y = metrics.top + row * metrics.cell
-        drawLine(grid, Offset(metrics.left, y), Offset(metrics.left + metrics.cell * COLS, y), strokeWidth = 1f)
-    }
+    drawBoardBackground(metrics, visuals, voidFieldTransparency, usePrikolColors)
     if (voidCache != null) {
         voidEdge(origin, dimensions, frame, voidCache)
         for (cloud in dust) cloud.draw(this, origin, metrics.cell)
@@ -1007,16 +968,6 @@ private fun DrawScope.drawField(
             drawRect(visuals.accent, Offset(x, top), Size(stroke, height))
         for (y in listOf(top, top + height - stroke))
             drawRect(visuals.edge, Offset(left, y), Size(width, stroke))
-    } else if (!visuals.simple) {
-        val stroke = 1.dp.toPx()
-        val inset = stroke / 2f
-        drawRoundRect(
-            visuals.edge,
-            origin + Offset(inset, inset),
-            Size(dimensions.width - stroke, dimensions.height - stroke),
-            CornerRadius(6f),
-            style = Stroke(stroke),
-        )
     }
     lcd?.draw(this, origin, metrics.cell, visuals)
     val falling = snap.activeType
@@ -1044,12 +995,13 @@ private fun DrawScope.drawField(
                 val type = snap.cellAt(x, y) ?: continue
                 stackTop = minOf(stackTop, top)
                 block(origin.x + x * metrics.cell, top, metrics.cell, type, visuals, tiles,
-                    beat = frame?.blocks ?: 0f, gradient = voidCache?.tiles?.get(y * COLS + x))
+                    beat = frame?.blocks ?: lcd?.frozen?.blocks ?: 0f, gradient = voidCache?.tiles?.get(y * COLS + x))
             }
         }
         lineClear?.draw(this, elapsed, origin, metrics.cell, visuals, tiles)
-        voidFeedback?.drawLanding(this, origin, metrics.cell, riseOffset)
-        if (scorePopups && voidFeedback != null) {
+        monolith?.draw(this, origin, metrics.cell, visuals, tiles, scorePopups)
+        if (visuals.digital) voidFeedback?.drawLanding(this, origin, metrics.cell, riseOffset)
+        if (visuals.digital && scorePopups && voidFeedback != null) {
             val clearTop = lineClear?.visibleTop(elapsed) ?: ROWS
             val freeRows = minOf((stackTop - origin.y) / metrics.cell, clearTop.toFloat())
             voidFeedback.drawGains(this, origin, metrics.cell, frame?.data?.get(8) ?: 0f, freeRows)
@@ -1143,8 +1095,11 @@ internal fun DrawScope.block(
     val dimensions = Size(side, side)
     when {
         visuals.simple -> {
-            drawRect(color.copy(alpha = if (ghost) 0.28f else color.alpha), origin, dimensions)
-            drawRect(Color.White.copy(alpha = 0.24f * opacity), origin, Size(side, side * 0.16f))
+            if (ghost) {
+                monolithGhost(x, y, cell, color)
+            } else if (tiles != null) {
+                monolithTile(tiles, piece.ordinal, x, y, cell, opacity)
+            } else drawRect(color, origin, dimensions)
         }
         ghost -> {
             val inset = side * 0.12f
@@ -1175,31 +1130,10 @@ internal fun DrawScope.block(
             }
             square(0, ink)
             square(rim, visuals.field.copy(alpha = opacity))
-            square(coreInset, ink)
+            square(coreInset, if (beat > 0f) lerp(ink, visuals.text, beat * .22f) else ink)
         }
-        tiles != null -> {
-            // The atlas uses Piece order across columns, with the brighter falling pieces below.
-            val sprite = tiles.height / 2
-            val extent = (cell * 44f / 48f).roundToInt().coerceAtLeast(1)
-            val inset = (cell - extent) / 2f
-            drawImage(
-                tiles,
-                srcOffset = IntOffset(
-                    (if (piece == Piece.GARBAGE) Piece.I.ordinal else piece.ordinal) * sprite,
-                    if (active) sprite else 0,
-                ),
-                srcSize = IntSize(sprite, sprite),
-                dstOffset = IntOffset((x + inset).roundToInt(), (y + inset).roundToInt()),
-                dstSize = IntSize(extent, extent),
-                alpha = opacity,
-                colorFilter = if (piece == Piece.GARBAGE) GrayBlockFilter else null,
-            )
-        }
-        piece == Piece.GARBAGE -> drawRect(color, origin, dimensions)
     }
 }
-
-private val GrayBlockFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 private fun Modifier.survivalIndicatorSemantics(progress: SurvivalProgress?): Modifier {
     if (progress == null) return this
@@ -1214,18 +1148,8 @@ private fun DrawScope.drawSurvivalIndicator(
     progress: SurvivalProgress,
     visuals: Visuals,
     animate: Boolean,
+    flowRows: Float,
 ) {
-    val fieldHeight = metrics.cell * ROWS
-    val maximum = survivalMaxRows(progress.waveAtMs)
-    val segments = maximum.coerceAtMost((fieldHeight / 3f).toInt().coerceAtLeast(1))
-    val lit = if (segments == maximum) progress.pendingRows else
-        ceil(progress.pendingRows.toDouble() * segments / maximum).toInt()
-    val pitch = minOf(metrics.cell * 0.82f, fieldHeight / segments)
-    val width = metrics.cell * 0.30f
-    val left = metrics.left - metrics.cell * 0.46f
-    val bottom = metrics.top + fieldHeight
-    val height = (pitch * 0.82f).coerceAtLeast(1f)
-    val radius = CornerRadius(if (visuals.lcd) 0f else width * 0.22f)
     val pulseElapsed = (5.0 - progress.waveRemainingMs / 1000).coerceIn(0.0, 5.0)
     val phase = 0.55 * pulseElapsed + 0.085 * pulseElapsed * pulseElapsed
     val alpha = if (animate && pulseElapsed > 0) {
@@ -1234,26 +1158,79 @@ private fun DrawScope.drawSurvivalIndicator(
         1f
     }
 
+    drawSurvivalScale(
+        metrics.left, metrics.top + metrics.cell * ROWS, metrics.cell,
+        survivalMaxRows(progress.waveAtMs).coerceAtMost(ROWS), progress.pendingRows, visuals, flowRows, alpha,
+    )
+}
+
+internal fun DrawScope.drawSurvivalScale(
+    fieldLeft: Float, bottom: Float, cell: Float, segments: Int, pendingRows: Int,
+    visuals: Visuals, flowRows: Float, alpha: Float = 1f,
+) {
+    val center = fieldLeft - cell * .30f
+    if (visuals.digital) {
+        val width = cell * .18f
+        val height = flowRows * cell
+        if (height > 0f) drawRoundRect(
+            Color.White.copy(alpha = alpha), Offset(center - width / 2, bottom - height),
+            Size(width, height), CornerRadius(width / 2),
+        )
+        return
+    }
+    val width = cell * .34f
+    val left = center - width / 2
+    val dimensions = Size(width, cell * .86f)
+    val radius = CornerRadius(if (visuals.lcd) 0f else cell * .035f)
     repeat(segments) { index ->
-        val origin = Offset(left, bottom - (index + 1) * pitch)
-        val dimensions = Size(width, height)
-        if (index < lit) {
-            drawRoundRect(visuals.accent.copy(alpha = alpha), origin, dimensions, radius)
-        } else {
-            drawRoundRect(
-                visuals.muted,
-                origin,
-                dimensions,
-                radius,
-                style = Stroke(1.dp.toPx().coerceAtMost(height / 3f)),
-            )
+        val top = bottom - (index + 1) * cell + cell * .07f
+        val origin = Offset(left, top)
+        val ink = visuals.accent.copy(alpha = alpha)
+        when {
+            index >= pendingRows -> drawRoundRect(visuals.accent.copy(alpha = .22f), origin, dimensions, radius)
+            visuals.simple -> {
+                drawRoundRect(Color(0xFFB36A1C).copy(alpha = alpha), origin, dimensions, radius)
+                drawRoundRect(ink, origin, Size(width, cell * .76f), radius)
+                drawRect(Color(0xFFFFEBAD).copy(alpha = alpha), Offset(left + cell * .035f, top + cell * .04f),
+                    Size(width - cell * .07f, cell * .07f))
+            }
+            visuals.lcd -> {
+                val rim = cell * .055f
+                drawRect(ink, origin, dimensions)
+                drawRect(visuals.field, Offset(left + rim, top + rim), Size(width - 2 * rim, dimensions.height - 2 * rim))
+                drawRect(ink, Offset(left + 2 * rim, top + 2 * rim), Size(width - 4 * rim, dimensions.height - 4 * rim))
+            }
         }
     }
 }
 
-private data class FieldMetrics(val cell: Float, val left: Float, val top: Float)
+internal data class FieldMetrics(val cell: Float, val left: Float, val top: Float)
 
-private fun fieldMetrics(width: Float, height: Float, survival: Boolean): FieldMetrics {
+internal fun DrawScope.drawBoardBackground(
+    metrics: FieldMetrics, visuals: Visuals, transparency: Int, prikol: Boolean = false,
+) {
+    val origin = Offset(metrics.left, metrics.top)
+    val dimensions = Size(metrics.cell * COLS, metrics.cell * ROWS)
+    if (!visuals.lcd) drawRoundRect(
+        color = when {
+            visuals.digital -> visuals.field.copy(alpha = VoidTransparency.alpha(transparency))
+            prikol -> Color(0xFF301034)
+            else -> visuals.field
+        },
+        topLeft = origin, size = dimensions, cornerRadius = CornerRadius(6f),
+    )
+    val grid = if (prikol) Color(0xFF6C2769) else visuals.grid
+    for (column in 0..COLS) {
+        val x = metrics.left + column * metrics.cell
+        drawLine(grid, Offset(x, metrics.top), Offset(x, metrics.top + dimensions.height), strokeWidth = 1f)
+    }
+    for (row in 0..ROWS) {
+        val y = metrics.top + row * metrics.cell
+        drawLine(grid, Offset(metrics.left, y), Offset(metrics.left + dimensions.width, y), strokeWidth = 1f)
+    }
+}
+
+internal fun fieldMetrics(width: Float, height: Float, survival: Boolean): FieldMetrics {
     val fieldWidth = if (survival) width * 0.90f else width
     val cell = minOf(fieldWidth / COLS, height / ROWS)
     return FieldMetrics(

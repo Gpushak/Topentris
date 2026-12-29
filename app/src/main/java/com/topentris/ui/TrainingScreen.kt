@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.topentris.game.TrainingStage
@@ -40,9 +41,22 @@ internal fun TrainingScreen(onStart: (TrainingStage) -> Unit, onBack: () -> Unit
         if (selected == null) {
             Text("Выбери упражнение", color = visuals.muted)
             for (option in TrainingKind.entries) {
-                Plate(option.title, accent = true) {
+                val select = {
                     roundText = "1"
                     kind = option
+                }
+                if (visuals.simple) {
+                    val rows = if (option == TrainingKind.T_SPIN) tSpinRows else wellRows
+                    PlateSurface(Modifier, accent = false, alignment = Alignment.Center, onClick = select) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(option.title, color = visuals.text, fontWeight = FontWeight.Bold)
+                            pieceTiles(visuals)?.let { atlas ->
+                                Column(Modifier.monolithPanel().padding(8.dp)) { MonolithRows(rows, atlas) }
+                            }
+                        }
+                    }
+                } else {
+                    Plate(option.title, accent = true, onClick = select)
                 }
             }
         } else {
@@ -73,6 +87,6 @@ internal fun TrainingScreen(onStart: (TrainingStage) -> Unit, onBack: () -> Unit
                 }
             }
         }
-        Plate("Назад") { if (selected == null) onBack() else kind = null }
+        BackPlate { if (selected == null) onBack() else kind = null }
     }
 }

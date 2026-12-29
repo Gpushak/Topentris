@@ -27,6 +27,7 @@ import com.topentris.game.SettingsState
 import com.topentris.game.VisualStyle
 import com.topentris.game.VoidQuality
 import com.topentris.game.VoidFps
+import com.topentris.game.VoidTransparency
 import com.topentris.game.ZenTempo
 import com.topentris.game.decodeControls
 import com.topentris.game.decodeRules
@@ -355,6 +356,7 @@ class SettingsRepository(private val context: Context) {
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
             voidQuality = VoidQuality.fromPreference(this[Keys.voidQuality], this[Keys.reducedVoidQuality]),
             voidMaxFps = this[Keys.voidMaxFps]?.coerceIn(VoidFps.range) ?: VoidFps.DEFAULT,
+            voidFieldTransparency = this[Keys.voidFieldTransparency]?.coerceIn(0, 100) ?: VoidTransparency.DEFAULT,
             swipeSensitivity = this[Keys.swipeSensitivity]?.coerceIn(SwipeSensitivity.range) ?: SwipeSensitivity.DEFAULT,
             visualStyle = VisualStyle.fromPreference(this[Keys.visualStyle]),
         )
@@ -389,6 +391,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.prikolSfxVolume] = settings.prikolSfxVolume.coerceIn(0, 200)
         this[Keys.voidQuality] = settings.voidQuality.name
         this[Keys.voidMaxFps] = settings.voidMaxFps.coerceIn(VoidFps.range)
+        this[Keys.voidFieldTransparency] = settings.voidFieldTransparency.coerceIn(0, 100)
         this[Keys.swipeSensitivity] = settings.swipeSensitivity.coerceIn(SwipeSensitivity.range)
         this[Keys.visualStyle] = settings.visualStyle.name
     }
@@ -476,6 +479,7 @@ class SettingsRepository(private val context: Context) {
         val reducedVoidQuality = booleanPreferencesKey("reduced_void_quality")
         val voidQuality = stringPreferencesKey("void_quality")
         val voidMaxFps = intPreferencesKey("void_max_fps")
+        val voidFieldTransparency = intPreferencesKey("void_field_transparency")
         val swipeSensitivity = intPreferencesKey("horizontal_swipe_percent")
         val visualStyle = stringPreferencesKey("visual_style")
         val prikolScores = stringPreferencesKey("scores_prikol")

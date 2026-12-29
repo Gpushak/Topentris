@@ -4,10 +4,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import com.topentris.game.VoidQuality
+import com.topentris.game.VoidTransparency
+import com.topentris.game.Settings
 import org.junit.Assert.*
 import org.junit.Test
 
 class VoidRenderingTest {
+    @Test fun transparencyPreservesOriginalFieldAndSupportsBothExtremes() {
+        fun field(percent: Int) = Color.Black.copy(alpha = VoidTransparency.alpha(percent))
+        assertEquals(Color(0xD9000000), field(Settings().voidFieldTransparency))
+        assertEquals(Color.Black, field(0))
+        assertEquals(Color.Transparent, field(100))
+        assertEquals(field(0), field(-1))
+        assertEquals(field(100), field(101))
+    }
+
     @Test fun profilesPreserveApproximateLightBeforeClipping() {
         for (profile in VoidQuality.entries) {
             val area = profile.stars * profile.sizeScale * profile.sizeScale
@@ -21,6 +32,10 @@ class VoidRenderingTest {
         val panel = GlassBounds(Rect(0f, 0f, 80f, 50f), 10f)
         world.updatePanel(1, panel)
         val snapshot = world.panels()
+        world.previewingField = true
+        assertTrue(world.panels().isEmpty())
+        world.previewingField = false
+        assertSame(snapshot, world.panels())
         world.updatePanel(1, panel.copy())
         assertSame(snapshot, world.panels())
         world.updatePanel(1, panel.copy(radius = 15f))
