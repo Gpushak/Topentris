@@ -1,6 +1,8 @@
 package com.topentris.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -49,10 +53,13 @@ fun MenuScreen(
     onContinue: (() -> Unit)?,
     onSettings: () -> Unit,
     onLibrary: () -> Unit,
+    onUnlockPrikol: (() -> Unit)?,
     savedScore: Int? = null,
 ) {
     val visuals = LocalVisuals.current
-    val compact = visuals.simple && LocalConfiguration.current.screenHeightDp < 700
+    val height = LocalConfiguration.current.screenHeightDp
+    val shortMenu = visuals.digital && height < 600 && onContinue != null
+    val compact = (visuals.simple && height < 700) || shortMenu
     val spacing = if (compact) 8.dp else 12.dp
     val side = when {
         visuals.lcd -> 0.dp
@@ -61,6 +68,7 @@ fun MenuScreen(
     }
     val top = if (compact) 6.dp else 12.dp
     val bannerGap = when {
+        shortMenu -> 8.dp
         compact -> 14.dp
         visuals.simple -> 22.dp
         else -> 16.dp
@@ -76,12 +84,19 @@ fun MenuScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = if (visuals.simple) Alignment.CenterHorizontally else Alignment.Start,
     ) {
-        if (visuals.lcd) {
-            LcdPanorama("TOPENTRIS", "Классика с настраиваемыми правилами", large = true)
-        } else if (visuals.simple) {
-            Box(menuWidth) { MonolithBanner(visuals) }
-        } else {
-            MenuMarquee(visuals)
+        var taps by remember { mutableIntStateOf(0) }
+        val logo = if (onUnlockPrikol == null) menuWidth else menuWidth.clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+        ) {
+            taps++
+            if (taps == 5) onUnlockPrikol()
+        }
+        Box(logo) {
+            when {
+                visuals.lcd -> LcdPanorama("TOPENTRIS", "Классика с настраиваемыми правилами", large = true)
+                visuals.simple -> MonolithBanner(visuals)
+                else -> MenuMarquee(visuals, shortMenu)
+            }
         }
         Spacer(Modifier.height(bannerGap))
         Column(menuWidth.padding(horizontal = if (visuals.lcd) 24.dp else 0.dp)) {
@@ -95,9 +110,9 @@ fun MenuScreen(
                 icon = if (onContinue == null) R.drawable.ic_track_play else R.drawable.ic_mono_add, onClick = onNewGame)
             Spacer(Modifier.height(spacing))
             Plate(label = "Музыкальная библиотека", modifier = secondary, centered = visuals.digital, icon = R.drawable.ic_mono_music, onClick = onLibrary)
-            Spacer(Modifier.height(if (visuals.simple) spacing else 10.dp))
+            Spacer(Modifier.height(if (visuals.simple || shortMenu) spacing else 10.dp))
             Plate(label = "Настройки", modifier = secondary, centered = visuals.digital, icon = R.drawable.ic_rules, onClick = onSettings)
-            Spacer(Modifier.height(if (compact) 14.dp else 24.dp))
+            Spacer(Modifier.height(if (shortMenu) 10.dp else if (compact) 14.dp else 24.dp))
             MusicPlayer(soundtrack)
         }
     }
@@ -175,9 +190,9 @@ internal val GameMode.title: String
     }
 
 @Composable
-private fun MenuMarquee(visuals: Visuals) {
+private fun MenuMarquee(visuals: Visuals, compact: Boolean) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(56.dp, 38.dp)) {
+        Canvas(if (compact) Modifier.size(39.dp, 26.dp) else Modifier.size(56.dp, 38.dp)) {
             val unit = size.width / 3
             for (i in 0..3) {
                 val pos = Offset((i % 2 + 1 - i / 2) * unit, i / 2 * unit)
@@ -187,7 +202,7 @@ private fun MenuMarquee(visuals: Visuals) {
                 drawRoundRect(Color.White, pos, Size(unit * .92f, unit * .92f), CornerRadius(unit * .18f))
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
         BoxWithConstraints {
             val limit = with(LocalDensity.current) { (maxWidth / 7.45f).toSp() }
             Text("TOPENTRIS", color = visuals.text, fontFamily = visuals.logoFont,

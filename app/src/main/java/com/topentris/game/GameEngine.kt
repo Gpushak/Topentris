@@ -15,7 +15,7 @@ internal class GameEngine(
     survival: Boolean = restored?.mode == GameMode.SURVIVAL,
     private val training: TrainingPuzzle? = null,
 ) {
-    private val buffer = 8
+    private val buffer = HIDDEN_ROWS
     private val grid = Array(ROWS + buffer) { arrayOfNulls<Piece>(COLS) }
     private val queue = ArrayDeque<Piece>()
     private val trainingPieces = training?.let { ArrayDeque(it.pieces) }
@@ -36,6 +36,8 @@ internal class GameEngine(
     private var lines = 0
     private var level = config.startLevel
     private var combo = -1
+    private var stats = restored?.stats ?: MatchStats()
+    private var elapsedMs = restored?.survival?.elapsedMs ?: restored?.elapsedMs ?: 0.0
     private var state = PlayState.PLAYING
     private var lastRotation = false
     private var locking = false
@@ -43,10 +45,14 @@ internal class GameEngine(
     private var lockResets = 0
     private var survivalProgress = if (survival) restored?.survival ?: SurvivalProgress() else null
     private var survivalRise: SurvivalRise? = null
+    // A rejected wave leaves the grid intact. A blocked active piece can end
+    // the game after the rows have already been inserted.
+    data class FatalRise(val rows: Int, val alreadyInserted: Boolean = false)
+    var fatalRise: FatalRise? = null
+        private set
     private var dropMs = 0.0
     private var softMs = 0.0
     private var landedThisFrame = false
-    private var lockedThisAction = false
     private val feedback = linkedSetOf<Feedback>()
     internal var hardDropDistance = 0
         private set
@@ -106,6 +112,8 @@ internal class GameEngine(
             zenFallMs = zenFallMs,
             blitzSpeed = blitzSpeed,
             survival = survivalProgress,
+            elapsedMs = elapsedMs,
+            stats = stats,
         )
     }
 
@@ -149,16 +157,25 @@ internal class GameEngine(
         landedThisFrame = false
         if (state != PlayState.PLAYING) return snapshot()
 
-        survivalProgress = survivalProgress?.let { it.copy(elapsedMs = it.elapsedMs + dtMillis) }
+        elapsedMs += dtMillis
+        survivalProgress = survivalProgress?.copy(elapsedMs = elapsedMs)
+        advancePiece(dtMillis, input, softDropMs)
+        raiseDueSurvivalWaves()
+        return snapshot()
+    }
 
+    private fun advancePiece(dtMillis: Double, input: FrameInput, softDropMs: Double) {
         if (input.hold) tryHold()
-        if (state != PlayState.PLAYING) return snapshot()
+        if (state != PlayState.PLAYING) return
 
+        val beforeMove = active
         when {
             input.rotateCw -> tryRotate(1)
             input.rotateCcw -> tryRotate(-1)
         }
-        if (state != PlayState.PLAYING) return snapshot()
+        // A grounded move can exhaust the reset limit and spawn a new piece.
+        // The rest of this frame's input still belongs to the previous piece.
+        if (state != PlayState.PLAYING || Feedback.LOCK in feedback) return
 
         if (input.targetColumn != null) {
             alignToColumn(input.targetColumn)
@@ -167,8 +184,14 @@ internal class GameEngine(
             var remaining = input.shiftSteps
             while (remaining > 0 && state == PlayState.PLAYING && tryShift(dir)) remaining--
         }
-        if (state != PlayState.PLAYING) return snapshot()
+        if (state != PlayState.PLAYING || Feedback.LOCK in feedback) return
 
+        // A sideways escape from a blocked entrance should reveal the piece
+        // immediately, even with slow gravity or no ghost.
+        val piece = active
+        if (piece != null && piece !== beforeMove && piece.y < 0 && cellsOf(piece).maxOf { it.y } == -1) {
+            active = enterIfFree(piece)
+        }
         if (input.hardDrop && config.hardDrop) {
             hardDrop()
         } else {
@@ -178,8 +201,6 @@ internal class GameEngine(
             }
             applyLock(dtMillis)
         }
-        raiseDueSurvivalWaves()
-        return snapshot()
     }
 
     private fun raiseDueSurvivalWaves() {
@@ -197,6 +218,7 @@ internal class GameEngine(
 
     private fun addGarbageRows(rows: Int): Boolean {
         if (rows > ROWS || (0 until buffer + rows).any { row -> grid[row].any { it != null } }) {
+            fatalRise = FatalRise(rows)
             state = PlayState.GAME_OVER
             return false
         }
@@ -219,6 +241,7 @@ internal class GameEngine(
                 return true
             }
         }
+        fatalRise = FatalRise(rows, alreadyInserted = true)
         state = PlayState.GAME_OVER
         return false
     }
@@ -273,6 +296,9 @@ internal class GameEngine(
             clearedRowContents = clearedRowContents,
             survival = survivalProgress,
             survivalRise = survivalRise,
+            // Keep sub-second ticks out of the HUD's recomposition path.
+            elapsedMs = if (state == PlayState.PLAYING) elapsedMs.toLong() / 1000 * 1000 else elapsedMs.toLong(),
+            stats = stats,
         )
     }
 
@@ -297,18 +323,10 @@ internal class GameEngine(
         val swapped = holdPiece
         holdPiece = current.type
         holdUsed = true
-        lastRotation = false
         if (swapped == null) {
             spawn(keepHoldUsed = true)
         } else {
-            val next = Active(swapped, 0, Rotation.spawnX(swapped), Rotation.spawnY(swapped))
-            active = next
-            locking = false
-            lockMs = 0.0
-            lockResets = 0
-            dropMs = 0.0
-            softMs = 0.0
-            if (!fits(next)) state = PlayState.GAME_OVER
+            enterPiece(swapped)
         }
     }
 
@@ -325,12 +343,11 @@ internal class GameEngine(
             val moved = piece.copy(rotation = to, x = piece.x + kick.x, y = piece.y + kick.y)
             if (!fits(moved)) continue
             val wasLocking = locking
-            lockedThisAction = false
             active = moved
             lastRotation = true
             feedback.add(Feedback.ROTATE)
             noteGroundAction(wasLocking)
-            return state == PlayState.PLAYING && !lockedThisAction
+            return state == PlayState.PLAYING && Feedback.LOCK !in feedback
         }
         return false
     }
@@ -340,11 +357,10 @@ internal class GameEngine(
         val moved = piece.copy(x = piece.x + direction)
         if (!fits(moved)) return false
         val wasLocking = locking
-        lockedThisAction = false
         active = moved
         lastRotation = false
         noteGroundAction(wasLocking)
-        return state == PlayState.PLAYING && !lockedThisAction
+        return state == PlayState.PLAYING && Feedback.LOCK !in feedback
     }
 
     private fun alignToColumn(target: Int) {
@@ -491,8 +507,15 @@ internal class GameEngine(
     private fun lockPiece() {
         val piece = active ?: return
         if (state != PlayState.PLAYING) return
-        val spin = isTSpin(piece)
         val placed = cellsOf(piece)
+        // A piece resting above row zero may still escape during lock delay.
+        // Only a completely hidden lock ends the game here.
+        if (placed.all { it.y < 0 }) {
+            active = null
+            state = PlayState.GAME_OVER
+            return
+        }
+        val spin = isTSpin(piece)
         lastPlacement = placed
         for (cell in placed) {
             if (cell.y in -buffer until ROWS && cell.x in 0 until COLS) {
@@ -520,6 +543,13 @@ internal class GameEngine(
         } else {
             combo = -1
         }
+        // The scoring combo starts at zero on the first consecutive clear.
+        stats = stats.copy(
+            pieces = stats.pieces + 1,
+            tetrises = stats.tetrises + if (cleared == 4) 1 else 0,
+            tSpins = stats.tSpins + if (spin) 1 else 0,
+            bestStreak = maxOf(stats.bestStreak, combo + 1),
+        )
         addScore(gained)
         if (gained > 0) popupPoints = gained + hardDropPoints
         popupRow = if (cleared > 0) {
@@ -530,7 +560,6 @@ internal class GameEngine(
         }
         feedback.add(Feedback.LOCK)
         lastRotation = false
-        lockedThisAction = true
         locking = false
         lockMs = 0.0
         lockResets = 0
@@ -586,17 +615,29 @@ internal class GameEngine(
             return
         }
         fillQueue()
-        val spawned = Active(type, 0, Rotation.spawnX(type), Rotation.spawnY(type))
-        active = spawned
         if (!keepHoldUsed) holdUsed = false
+        enterPiece(type)
+    }
+
+    private fun enterPiece(type: Piece) {
+        val spawned = Active(type, 0, Rotation.spawnX(type), Rotation.spawnY(type))
+        if (!fits(spawned)) {
+            active = null
+            state = PlayState.GAME_OVER
+            return
+        }
+        active = enterIfFree(spawned)
         lastRotation = false
         locking = false
         lockMs = 0.0
         lockResets = 0
         dropMs = 0.0
         softMs = 0.0
-        if (!fits(spawned)) state = PlayState.GAME_OVER
     }
+
+    // The initial step costs no gravity time and earns no drop points.
+    private fun enterIfFree(piece: Active): Active =
+        piece.copy(y = piece.y + 1).takeIf { fits(it) } ?: piece
 
     private fun nextPiece(): Piece? =
         if (trainingPieces == null) randomizer.next() else trainingPieces.removeFirstOrNull()
@@ -694,16 +735,18 @@ internal class GameEngine(
 
     private fun canMoveDown(): Boolean {
         val piece = active ?: return false
-        return fits(piece.copy(y = piece.y + 1))
+        return fits(piece, piece.y + 1)
     }
 
     private fun ghostY(piece: Active): Int {
         var y = piece.y
-        while (fits(piece.copy(y = y + 1))) y++
+        while (fits(piece, y + 1)) y++
         return y
     }
 
-    private fun fits(piece: Active): Boolean = cellsOf(piece).none { solid(it.x, it.y) }
+    // Ghost projection checks up to a whole column on every frame.
+    private fun fits(piece: Active, y: Int = piece.y): Boolean =
+        Rotation.offsets(piece.type, piece.rotation).none { (dx, dy) -> solid(piece.x + dx, y + dy) }
 
     private fun solid(x: Int, y: Int): Boolean {
         if (x !in 0 until COLS || y >= ROWS || y < -buffer) return true

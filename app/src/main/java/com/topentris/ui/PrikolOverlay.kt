@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -165,8 +164,9 @@ private fun PrikolFrame(elapsed: LongState, modifier: Modifier) {
 private fun PrikolImage(meme: FlyingMeme, elapsed: LongState, modifier: Modifier) {
     val assets = LocalContext.current.assets
     val path = meme.asset.path
-    val image by produceState<MemePicture?>(null, assets, path) {
-        value = withContext(Dispatchers.IO) { MemePicture.load(assets, path) }
+    var image by remember(assets, path) { mutableStateOf<MemePicture?>(null) }
+    LaunchedEffect(assets, path) {
+        image = withContext(Dispatchers.IO) { MemePicture.load(assets, path) }
     }
     Canvas(modifier) {
         val frame = image ?: return@Canvas

@@ -25,9 +25,11 @@ class Soundtrack(private val context: Context) {
         val durationMs: Int = 0,
         val playing: Boolean = false,
         val canSkip: Boolean = false,
+        val playId: Long = 0,
     )
 
     private var player = MediaPlayer()
+    private var playId = 0L
     private val timer = Handler(Looper.getMainLooper())
     private var tail: MediaPlayer? = null
     private var fadeStart = 0L
@@ -107,6 +109,7 @@ class Soundtrack(private val context: Context) {
             track = track,
             playing = preparing && wantPlay && hasFocus,
             canSkip = track != null && queue.size > 1,
+            playId = playId,
         )
         if (!ready) return status
         return runCatching {
@@ -231,6 +234,7 @@ class Soundtrack(private val context: Context) {
 
     private fun open(overlapMs: Int = SKIP_FADE_MS) {
         if (released || failures >= queue.size) return
+        playId++ // A one-song queue can reopen the same file without changing its path.
         timer.removeCallbacks(tick)
         if (ready && wantPlay && hasFocus && runCatching { player.isPlaying }.getOrDefault(false)) {
             // Keep exactly one audible tail while the next decoder prepares.

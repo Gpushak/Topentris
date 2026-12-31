@@ -59,7 +59,7 @@ internal class LcdMusic {
 }
 
 internal fun lcdPulse(score: VoidScore?, ms: Int, time: Float, stop: LcdStop = LcdStop()): LcdPulse {
-    if (score == null) return LcdPulse(time, .42f + .18f * sin(time * 1.6f))
+    if (score == null) return LcdPulse(time, .42f + .18f * sin(time * 1.6f), stop = stop)
     val drops = score["drop"]
     var i = drops.index(ms)
     // Keep an existing wave alive when a second cue lands during its ascent.
@@ -84,6 +84,7 @@ internal fun rememberLcdMusic(soundtrack: Soundtrack): LcdMusic {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val music = remember(soundtrack) { LcdMusic() }
+    val journey = remember(music) { LcdJourney() }
     LaunchedEffect(music, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var track: String? = null
@@ -104,11 +105,13 @@ internal fun rememberLcdMusic(soundtrack: Soundtrack): LcdMusic {
                     }
                 }
                 val valid = route?.takeIf { abs(it.score.duration - playback.durationMs) < 1000 }
-                val tick = SystemClock.elapsedRealtime() * 24 / 1000
+                val now = SystemClock.elapsedRealtime()
+                val tick = now * 24 / 1000
                 val pulse = if (ValueAnimator.areAnimatorsEnabled()) {
                     val ms = playback.positionMs
-                    if (valid == null) lcdPulse(null, ms, (tick % 86400) / 24f)
-                    else lcdPulse(valid.score, ms, ms / 1000f, valid.at(ms))
+                    val stop = journey.sample(playback.playId, valid?.at(ms), now)
+                    val time = if (valid == null) (tick % 86400) / 24f else ms / 1000f
+                    lcdPulse(valid?.score, ms, time, stop)
                 } else LcdPulse()
                 music.sample(tick, pulse)
                 val next = ((tick + 1) * 1000 + 23) / 24
@@ -148,7 +151,6 @@ internal fun LcdPanorama(title: String, subtitle: String, large: Boolean = false
                     val lit = sin(i * 13.3f + pulse.time * .95f) + pulse.power > .96f
                     if (lit && (i*47%354 !in 66..294)) drawRect(glow.copy(alpha = .65f), Offset((i*47%354)*sx, (i*31%74)*sy), Size(2*unit,2*unit))
                 }
-                // The menu uses a wider crop of the same tower and chapels.
                 scale(sx, sy, Offset.Zero) { drawMoscowWindows(pulse, menu = true) }
                 val pivot = Offset(18.5f*sx, 85.5f*sy)
                 for (hand in 0..1) {

@@ -1,5 +1,6 @@
 package com.topentris.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,10 +56,13 @@ private data class Session(
 
 @Composable
 fun TopentrisApp(repository: SettingsRepository) {
-    val settingsState by repository.settings.collectAsState(initial = SettingsState())
-    val settings = settingsState.settings
+    val stored by repository.settings.collectAsState(initial = null)
     val zenState by repository.zenSettings.collectAsState(initial = SettingsState())
     val blitzState by repository.blitzSettings.collectAsState(initial = SettingsState())
+    val saved by repository.savedMatch.collectAsState(initial = null)
+    // Don't start the default soundtrack or GL surface before reading the player's preferences.
+    val settingsState = stored ?: return
+    val settings = settingsState.settings
     val survivalState = SettingsState(
         settings = settings.copy(
             rules = GameConfig.author(),
@@ -71,13 +75,18 @@ fun TopentrisApp(repository: SettingsRepository) {
         GameMode.ZEN -> zenState
         GameMode.SURVIVAL -> survivalState
     }
-    val saved by repository.savedMatch.collectAsState(initial = null)
     var page by remember { mutableStateOf(Page.MENU) }
     var selectedMode by remember { mutableStateOf(GameMode.FREE) }
     var session by remember { mutableStateOf<Session?>(null) }
     var nextId by remember { mutableIntStateOf(1) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val unlockPrikol: (() -> Unit)? = if (settings.prikolUnlocked) null else ({
+        scope.launch {
+            repository.update { it.copy(prikolUnlocked = true) }
+            Toast.makeText(context, "Режим Прикола теперь доступен в настройках", Toast.LENGTH_SHORT).show()
+        }
+    })
     val soundtrack = remember { Soundtrack(context.applicationContext) }
     val sfxDirectory = settings.visualStyle.sfxDirectory
     val effects = remember(sfxDirectory) { Effects(context.applicationContext, sfxDirectory) }
@@ -142,6 +151,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                             }
                         }
                         Page.MENU -> MenuScreen(
+                            onUnlockPrikol = unlockPrikol,
                             onLibrary = { page = Page.LIBRARY },
                             soundtrack = soundtrack,
                             onNewGame = { page = Page.MODES },
@@ -218,6 +228,7 @@ fun TopentrisApp(repository: SettingsRepository) {
                             val current = session
                             if (current == null) {
                                 MenuScreen(
+                                    onUnlockPrikol = unlockPrikol,
                                     onLibrary = { page = Page.LIBRARY },
                                     soundtrack = soundtrack,
                                     onNewGame = { page = Page.MODES },

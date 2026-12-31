@@ -198,7 +198,7 @@ data class Settings(
     val sfxVolume: Int = 80,
     val scorePopups: Boolean = true,
     val splitRotate: Boolean = true,
-    val showButtons: Boolean = true,
+    val showButtons: Boolean = false,
     val dropSensitivity: Int = DropSensitivity.DEFAULT,
     val prikolMode: Boolean = false,
     val prikolSfxVolume: Int = 120,
@@ -209,6 +209,7 @@ data class Settings(
     val voidMaxFps: Int = VoidFps.DEFAULT,
     val voidFieldTransparency: Int = VoidTransparency.DEFAULT,
     val swipeSensitivity: Int = SwipeSensitivity.DEFAULT,
+    val prikolUnlocked: Boolean = false,
 ) {
     val configuration: GameplaySettings
         get() = GameplaySettings(rules, controls.copy(vibration = true), scorePopups)

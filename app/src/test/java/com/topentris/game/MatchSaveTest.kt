@@ -6,8 +6,70 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class MatchSaveTest {
+    @Test
+    fun periodicResumesKeepTheSameMatchAcrossModesAndPresets() {
+        for (mode in GameMode.entries) {
+            val presets = if (mode == GameMode.SURVIVAL) listOf(Preset.AUTHOR) else Preset.builtIns
+            for (preset in presets) {
+                val rules = GameConfig.of(preset)
+                val input = Random(37)
+                fun start(random: Random) = GameEngine(
+                    rules, nextInt = random::nextInt,
+                    zenFallMs = 450.takeIf { mode == GameMode.ZEN },
+                    blitzSpeed = 5.takeIf { mode == GameMode.BLITZ },
+                    survival = mode == GameMode.SURVIVAL,
+                )
+                val continuous = start(Random(91))
+                val random = Random(91)
+                var resumed = start(random)
+                for (frame in 1..600) {
+                    val action = FrameInput(
+                        rotateCw = input.nextInt(7) == 0,
+                        targetColumn = input.nextInt(COLS).takeIf { frame % 5 == 0 },
+                        softDrop = frame % 4 != 0,
+                        hardDrop = frame % 26 == 0,
+                        hold = frame % 31 == 0,
+                    )
+                    val dt = input.nextDouble(10.0, 100.0)
+                    val expected = continuous.frame(dt, action)
+                    val actual = resumed.frame(dt, action)
+                    val step = "$mode / $preset / $frame"
+                    assertEquals(step, expected.cells, actual.cells)
+                    assertEquals(step, expected.active, actual.active)
+                    assertEquals(step, expected.stats, actual.stats)
+                    assertEquals(step, expected.score, actual.score)
+                    assertEquals(step, expected.state, actual.state)
+                    if (expected.state == PlayState.GAME_OVER) break
+                    if (frame % 43 == 0) {
+                        resumed.pause()
+                        resumed.frame(10_000.0, action)
+                        val saved = requireNotNull(MatchSave.decode(resumed.capture().encode())) { step }
+                        assertEquals(step, mode, saved.mode)
+                        resumed = GameEngine(saved.rules, nextInt = random::nextInt, restored = saved)
+                        resumed.resume()
+                        assertEquals(step, continuous.capture(), resumed.capture())
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun damagedBoardsAndTimersCannotBeOfferedForResume() {
+        val saved = GameEngine(GameConfig.author()).capture()
+        val damaged = saved.grid.toMutableList().apply { this[9] = "?".padEnd(COLS, '.') }
+        assertNull(MatchSave.decode(saved.copy(grid = damaged).encode()))
+        assertNull(MatchSave.decode(saved.copy(active = saved.active!!.copy(x = COLS)).encode()))
+        assertNull(MatchSave.decode(saved.copy(active = null).encode()))
+        assertNull(MatchSave.decode(saved.copy(rules = saved.rules.copy(queueSize = Int.MAX_VALUE)).encode()))
+        assertNull(MatchSave.decode(saved.copy(dropMs = Double.NaN).encode()))
+        assertNull(MatchSave.decode(saved.copy(lockMs = Double.POSITIVE_INFINITY).encode()))
+        assertNull(MatchSave.decode(saved.copy(softMs = -1.0).encode()))
+    }
+
     @Test
     fun aSavedMatchOpensOnTheSameBoard() {
         val engine = GameEngine(GameConfig.author(), nextInt = { 0 })

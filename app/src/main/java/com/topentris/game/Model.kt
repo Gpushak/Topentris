@@ -2,6 +2,7 @@ package com.topentris.game
 
 const val COLS = 10
 const val ROWS = 20
+internal const val HIDDEN_ROWS = 8
 
 enum class Piece {
     I, O, T, S, Z, J, L, GARBAGE;
@@ -31,6 +32,14 @@ data class FrameInput(
     val softSteps: Int = 0,
 )
 
+data class MatchStats(
+    val pieces: Int = 0,
+    val tetrises: Int = 0,
+    val tSpins: Int = 0,
+    val bestStreak: Int = 0,
+    val partial: Boolean = false,
+)
+
 data class GameSnapshot(
     val cells: List<Piece?>,
     val active: List<Cell>,
@@ -49,6 +58,8 @@ data class GameSnapshot(
     val clearedRowContents: List<ClearedRow> = emptyList(),
     val survival: SurvivalProgress? = null,
     val survivalRise: SurvivalRise? = null,
+    val elapsedMs: Long = 0,
+    val stats: MatchStats = MatchStats(),
 ) {
     val clearedRows: List<Int> get() = clearedRowContents.map { it.y }
     val clearedLines: Int get() = clearedRowContents.size

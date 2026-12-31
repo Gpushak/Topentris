@@ -15,7 +15,6 @@ internal fun dropOffsets(distance: Int): List<Int> {
 internal const val LCD_FRAME_MS = 125L
 
 internal class LcdMotion(val cities: LcdCities, private val salute: LcdSalute) {
-    var fillRows by mutableIntStateOf(0)
     var frozen = LcdPulse()
     private val trails = LcdTrails()
 

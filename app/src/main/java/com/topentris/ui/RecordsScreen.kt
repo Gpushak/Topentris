@@ -49,7 +49,7 @@ fun RecordsScreen(
         if (visuals.lcd) LcdPanorama("Рекорды", mode.title)
         else ScreenTitle(title)
         val subtitle = if (mode != GameMode.FREE) "Топ-5" else "Топ-5 по пресетам и режиму"
-        if ((visuals.lcd || visuals.digital) && mode == GameMode.SURVIVAL)
+        if (mode == GameMode.SURVIVAL)
             Text("Сначала время, затем очки", color = visuals.muted)
         Text(subtitle, color = visuals.muted, fontSize = 14.sp)
         Spacer(Modifier.height(18.dp))
@@ -74,7 +74,7 @@ fun RecordsScreen(
                     Text("Пока пусто", color = visuals.muted, fontSize = 14.sp)
                 }
                 records.survival.forEachIndexed { index, record ->
-                    RecordRow(index + 1, record.score, formatSurvivalTime(record.elapsedMs, precise = true), recent == index+1)
+                    RecordRow(index + 1, record.score, formatMatchTime(record.elapsedMs, precise = true), recent == index+1)
                 }
                 if (records.legacySurvival.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -131,7 +131,7 @@ private fun RecordRow(place: Int, score: Int, detail: String? = null, highlight:
         return
     }
     Row(
-        Modifier.fillMaxWidth().then(if (visuals.digital && highlight) Modifier.background(visuals.keyPressed) else Modifier).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().then(if (highlight) Modifier.background(visuals.keyPressed) else Modifier).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(place.toString(), color = visuals.muted, fontFamily = FontFamily.Monospace)
@@ -152,7 +152,7 @@ internal fun blitzSpeedHint(speed: Int): String {
 internal fun formatZenTempo(fallMs: Int): String =
     BigDecimal.valueOf(fallMs.toLong(), 3).stripTrailingZeros().toPlainString().replace('.', ',') + " с/клетку"
 
-internal fun formatSurvivalTime(ms: Long, precise: Boolean = false): String {
+internal fun formatMatchTime(ms: Long, precise: Boolean = false): String {
     val minutes = (ms / 60_000).toString().padStart(2, '0')
     val seconds = (ms / 1_000 % 60).toString().padStart(2, '0')
     val fraction = (ms % 1_000).toString().padStart(3, '0')

@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +25,7 @@ import com.topentris.game.Settings
 import kotlinx.coroutines.*
 import java.io.File
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Unit,
                            select: (String, MusicSet?) -> Unit) {
@@ -145,7 +148,10 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
             Text(if(pack==null) "Музыкальная библиотека" else "Редактор набора",
                 color=colors.text,fontFamily=if(colors.simple) colors.displayFont else null,
                 fontWeight=FontWeight.Bold,fontSize=18.sp,modifier=Modifier.weight(1f))
-            IconButton(onClick={help=true}) { Text("?",color=colors.text,fontSize=22.sp) }
+            IconButton(onClick={help=true}) {
+                Text("?", Modifier.clearAndSetSemantics { contentDescription = "Справка по наборам" },
+                    color=colors.text,fontSize=22.sp)
+            }
         }
         if (help) AlertDialog(
             onDismissRequest={ help=false },
@@ -176,7 +182,7 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
             }
         }
         if (pack==null) {
-            Row {
+            FlowRow {
                 action("＋ Создать набор") { work("") { draft=store.draft() } }
                 action("Импорт ZIP") { importer.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream")) }
             }
@@ -190,7 +196,7 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                     Plate((if(active) "✓ " else "")+item.title+" · "+item.songs.size,accent=active) {
                         if(enabled) { select(item.id,null); back() }
                     }
-                    Row {
+                    FlowRow {
                         action("Изменить") { work("") { draft=withContext(Dispatchers.IO) { store.edit(item) } } }
                         action("Экспорт") { exporting=item; exporter.launch(item.title+".zip") }
                         action("Удалить") { removing=item }
@@ -218,26 +224,28 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                 }
             }
         } else {
-            OutlinedTextField(pack.title,{draft=pack.copy(title=it.take(80))},enabled=enabled,
-                label={Text("Название набора")},singleLine=true,modifier=Modifier.fillMaxWidth(),
-                colors=OutlinedTextFieldDefaults.colors(focusedTextColor=colors.text,unfocusedTextColor=colors.text,
-                    focusedLabelColor=colors.text,unfocusedLabelColor=colors.muted,cursorColor=colors.text))
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                if (colors.digital) VoidCapsule("В случайном порядке",pack.shuffle,enabled) { draft=pack.copy(shuffle=it) }
-                else Checkbox(pack.shuffle,{draft=pack.copy(shuffle=it)},enabled=enabled)
-                Text("В случайном порядке",color=colors.text)
-            }
-            Row {
-                action("＋ Треки") { picker.launch(arrayOf("audio/*")) }
-                action("Анализировать всё",pack.songs.isNotEmpty()) { analyze(pack,pack.songs) }
-            }
-            Text("Треков · ${pack.songs.size}   /   Анализ для Digital Void по желанию",color=colors.muted,fontSize=12.sp)
             LazyColumn(Modifier.weight(1f).voidGlass(panel=true), contentPadding=PaddingValues(if(colors.digital) 8.dp else 0.dp)) {
+                item {
+                    OutlinedTextField(pack.title,{draft=pack.copy(title=it.take(80))},enabled=enabled,
+                        label={Text("Название набора")},singleLine=true,modifier=Modifier.fillMaxWidth(),
+                        colors=OutlinedTextFieldDefaults.colors(focusedTextColor=colors.text,unfocusedTextColor=colors.text,
+                            focusedLabelColor=colors.text,unfocusedLabelColor=colors.muted,cursorColor=colors.text))
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        if (colors.digital) VoidCapsule("В случайном порядке",pack.shuffle,enabled) { draft=pack.copy(shuffle=it) }
+                        else Checkbox(pack.shuffle,{draft=pack.copy(shuffle=it)},enabled=enabled)
+                        Text("В случайном порядке",color=colors.text)
+                    }
+                    FlowRow {
+                        action("＋ Треки") { picker.launch(arrayOf("audio/*")) }
+                        action("Анализировать всё",pack.songs.isNotEmpty()) { analyze(pack,pack.songs) }
+                    }
+                    Text("Треков · ${pack.songs.size}   /   Анализ для Digital Void по желанию",color=colors.muted,fontSize=12.sp)
+                }
                 itemsIndexed(pack.songs,key={_,s->s}) { i,name ->
                     val file=File(pack.dir,name)
                     val ready=File(file.path+".json").exists()
                     Text("${i+1}. $name",color=colors.text,fontWeight=FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
                         action(if(preview==file.path) "Стоп" else "Слушать") { listen(file) }
                         action(if(ready) "✓ Анализ" else "Анализ") { analyze(pack,listOf(name)) }
                         fun move(to:Int) {
@@ -247,13 +255,16 @@ internal fun LibraryScreen(store: PackStore, settings: Settings, back: () -> Uni
                         }
                         Row {
                             IconButton(enabled=enabled && i>0,onClick={move(i-1)}) {
-                                Text("↑",color=colors.text.copy(alpha=if(i>0) 1f else .3f),fontSize=21.sp)
+                                Text("↑", Modifier.clearAndSetSemantics { contentDescription = "Поднять трек $name" },
+                                    color=colors.text.copy(alpha=if(i>0) 1f else .3f),fontSize=21.sp)
                             }
                             IconButton(enabled=enabled && i<pack.songs.lastIndex,onClick={move(i+1)}) {
-                                Text("↓",color=colors.text.copy(alpha=if(i<pack.songs.lastIndex) 1f else .3f),fontSize=21.sp)
+                                Text("↓", Modifier.clearAndSetSemantics { contentDescription = "Опустить трек $name" },
+                                    color=colors.text.copy(alpha=if(i<pack.songs.lastIndex) 1f else .3f),fontSize=21.sp)
                             }
                             IconButton(enabled=enabled,onClick={stop(); draft=pack.copy(songs=pack.songs-name)}) {
-                                Text("×",color=colors.text,fontSize=21.sp)
+                                Text("×", Modifier.clearAndSetSemantics { contentDescription = "Убрать трек $name из набора" },
+                                    color=colors.text,fontSize=21.sp)
                             }
                         }
                     }

@@ -103,6 +103,7 @@ internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack, quality: V
         var playback = soundtrack.playback()
         var last = SystemClock.elapsedRealtime()
         var seconds = 0f
+        val blend = VoidTrackBlend()
         while (isActive) {
             withFrameNanos { frameTime ->
                 if (!limiter.due(frameTime)) return@withFrameNanos
@@ -137,7 +138,8 @@ internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack, quality: V
                 world.frame = frame
                 renderer.panels = if (renderer.quality == VoidQuality.MAXIMUM) world.panels() else emptyList()
                 renderer.origin = world.origin
-                renderer.state = frame.data
+                val loading = world.playing && current != null && (job?.isActive == true || playback.durationMs <= 0)
+                renderer.state = blend.sample(frame, playback.playId, loading, now, seconds, world.playing, world.impact)
                 gl.requestRender()
             }
         }
@@ -145,7 +147,7 @@ internal fun VoidBackground(world: VoidWorld, soundtrack: Soundtrack, quality: V
 }
 
 private class StarRenderer(private val context: Context) : GLSurfaceView.Renderer {
-    @Volatile var state = FloatArray(20)
+    @Volatile var state = VoidStarLayers(FloatArray(20))
     private var aspect = 1f
     private var scale = 1f
     @Volatile var quality = VoidQuality.BALANCED
@@ -216,13 +218,10 @@ private class StarRenderer(private val context: Context) : GLSurfaceView.Rendere
         aspect = width.toFloat()/height.coerceAtLeast(1)
         scale = width/520f
     }
-    override fun onDrawFrame(gl: GL10?) {
-        val data = state
+    private fun drawStars(data: FloatArray, profile: VoidQuality, gain: Float): Int {
         val stars = if (data[17] != 0f) warp else normal
         glUseProgram(stars.id)
         val uniforms = stars.uniforms
-        val profile = quality
-        glClear(GL_COLOR_BUFFER_BIT)
         val t = data[0]
         glUniform4f(uniforms[0], t, aspect, scale * profile.sizeScale, data[3])
         for (i in 1..4) {
@@ -234,8 +233,21 @@ private class StarRenderer(private val context: Context) : GLSurfaceView.Rendere
         val yz = .34f*sin(.25f*t) + .83f*(data[12]-.5f)
         val xz = .25f*cos(t*.21f)
         glUniform4f(uniforms[5], cos(xy), sin(xy), cos(yz), sin(yz))
-        glUniform3f(uniforms[6], cos(xz), sin(xz), profile.glowGain)
+        glUniform3f(uniforms[6], cos(xz), sin(xz), profile.glowGain * gain)
         glDrawArrays(GL_POINTS, 0, profile.stars)
+        return stars.id
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val layers = state
+        val profile = quality
+        glClear(GL_COLOR_BUFFER_BIT)
+        // Stars use additive blending. Scale their light before the single glass pass.
+        val tail = layers.outgoing
+        val program = if (tail == null) drawStars(layers.incoming, profile, 1f) else {
+            val old = drawStars(tail, profile, 1f - layers.mix)
+            if (layers.mix > 0f) drawStars(layers.incoming, profile, layers.mix) else old
+        }
         val surfaces = panels
         if (profile != VoidQuality.MAXIMUM || surfaces.isEmpty() || width == 0 || height == 0) return
         if (glass == null) {
@@ -244,6 +256,6 @@ private class StarRenderer(private val context: Context) : GLSurfaceView.Rendere
                 Refraction(0)
             }
         }
-        glass?.draw(surfaces, origin, width, height, stars.id)
+        glass?.draw(surfaces, origin, width, height, program)
     }
 }

@@ -340,6 +340,7 @@ class SettingsRepository(private val context: Context) {
         )
         val musicVolume = (this[Keys.musicVolume] ?: 80).coerceIn(0, 100)
         val sfxVolume = (this[Keys.sfxVolume] ?: musicVolume).coerceIn(0, 100)
+        val prikolMode = this[Keys.prikolMode] ?: false
         return Settings(
             rules = rules.detectPreset(),
             controls = controls,
@@ -350,9 +351,11 @@ class SettingsRepository(private val context: Context) {
             sfxVolume = sfxVolume,
             scorePopups = this[Keys.scorePopups] ?: true,
             splitRotate = this[Keys.splitRotate] ?: true,
-            showButtons = this[Keys.showButtons] ?: true,
+            showButtons = this[Keys.showButtons] ?: false,
             dropSensitivity = this[Keys.dropSensitivity]?.coerceIn(DropSensitivity.range) ?: DropSensitivity.DEFAULT,
-            prikolMode = this[Keys.prikolMode] ?: false,
+            prikolMode = prikolMode,
+            // Older installs could enable this mode before there was an unlock flag.
+            prikolUnlocked = prikolMode || this[Keys.prikolUnlocked] == true,
             prikolSfxVolume = (this[Keys.prikolSfxVolume] ?: sfxVolume * 3 / 2).coerceIn(0, 200),
             voidQuality = VoidQuality.fromPreference(this[Keys.voidQuality], this[Keys.reducedVoidQuality]),
             voidMaxFps = this[Keys.voidMaxFps]?.coerceIn(VoidFps.range) ?: VoidFps.DEFAULT,
@@ -388,6 +391,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.showButtons] = settings.showButtons
         this[Keys.dropSensitivity] = settings.dropSensitivity.coerceIn(DropSensitivity.range)
         this[Keys.prikolMode] = settings.prikolMode
+        this[Keys.prikolUnlocked] = settings.prikolUnlocked
         this[Keys.prikolSfxVolume] = settings.prikolSfxVolume.coerceIn(0, 200)
         this[Keys.voidQuality] = settings.voidQuality.name
         this[Keys.voidMaxFps] = settings.voidMaxFps.coerceIn(VoidFps.range)
@@ -475,6 +479,7 @@ class SettingsRepository(private val context: Context) {
         val showButtons = booleanPreferencesKey("show_buttons")
         val dropSensitivity = intPreferencesKey("drop_sensitivity")
         val prikolMode = booleanPreferencesKey("prikol_mode")
+        val prikolUnlocked = booleanPreferencesKey("prikol_unlocked")
         val prikolSfxVolume = intPreferencesKey("prikol_sfx_volume")
         val reducedVoidQuality = booleanPreferencesKey("reduced_void_quality")
         val voidQuality = stringPreferencesKey("void_quality")

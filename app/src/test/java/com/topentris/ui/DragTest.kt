@@ -5,6 +5,18 @@ import org.junit.Test
 
 class DragTest {
     @Test
+    fun upwardSwipeCanReachHoldAcrossSeveralPointerEvents() {
+        val path = listOf(-3f, -10f, -19f, -24f)
+        assertEquals(
+            listOf(SwipeStart.WAIT, SwipeStart.UP, SwipeStart.UP, SwipeStart.HOLD),
+            path.map { dy -> swipeStart(2f, dy, slop = 8f, holdEnabled = true) },
+        )
+        assertEquals(SwipeStart.DRAG, swipeStart(41f, -30f, 8f, true))
+        assertEquals(SwipeStart.DRAG, swipeStart(0f, 30f, 8f, true))
+        assertEquals(SwipeStart.DRAG, swipeStart(0f, -30f, 8f, false))
+    }
+
+    @Test
     fun horizontalSensitivityScalesBothDirectionsAndClampsAtWalls() {
         assertEquals(5, relativeDragColumn(4, 80f, 40f, 50))
         assertEquals(3, relativeDragColumn(4, -80f, 40f, 50))

@@ -6,14 +6,18 @@ package com.topentris.game
  * Guideline, and flipped when applied.
  */
 object Rotation {
-    fun cells(piece: Piece, rotation: Int, originX: Int = 0, originY: Int = 0): List<Cell> {
+    internal fun offsets(piece: Piece, rotation: Int): List<Pair<Int, Int>> {
         val rot = if (piece == Piece.O) 0 else rotation and 3
-        return SHAPES.getValue(piece)[rot].map { Cell(it.first + originX, it.second + originY) }
+        return SHAPES.getValue(piece)[rot]
     }
+
+    fun cells(piece: Piece, rotation: Int, originX: Int = 0, originY: Int = 0): List<Cell> =
+        offsets(piece, rotation).map { (dx, dy) -> Cell(originX + dx, originY + dy) }
 
     fun spawnX(piece: Piece): Int = if (piece == Piece.O) 4 else 3
 
-    fun spawnY(piece: Piece): Int = -cells(piece, 0).minOf { it.y }
+    // The bottom occupied row starts directly above the visible field.
+    fun spawnY(piece: Piece): Int = -1 - cells(piece, 0).maxOf { it.y }
 
     /** Offsets in engine coordinates (y grows downward). First offset is the basic rotation. */
     fun kicks(piece: Piece, from: Int, to: Int): List<Cell> {

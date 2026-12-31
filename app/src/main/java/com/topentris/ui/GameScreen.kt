@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,11 +60,16 @@ import com.topentris.R
 import com.topentris.game.VoidTransparency
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -112,6 +121,8 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.roundToInt
 
+private const val ENTRY_MS = 95.0
+
 @Composable
 internal fun GameScreen(
     survival: Boolean,
@@ -147,7 +158,6 @@ internal fun GameScreen(
         remember(sessionId, cities) { LcdMotion(cities, salute) }
     } else null
     var recordsOpen by remember(sessionId) { mutableStateOf(false) }
-    var fillFinished by remember(sessionId) { mutableStateOf(false) }
     val feedback = remember(sessionId, world, visuals.simple) {
         if (world != null || visuals.simple) VoidFeedback() else null
     }
@@ -191,6 +201,7 @@ internal fun GameScreen(
     var lineClear by remember(sessionId) { mutableStateOf<LineClearAnimation?>(null) }
     var lineClearElapsed by remember(sessionId) { mutableLongStateOf(0L) }
     var survivalRiseElapsedMs by remember(sessionId) { mutableDoubleStateOf(SURVIVAL_FLASH_MS) }
+    var entryMs by remember(sessionId) { mutableDoubleStateOf(if (resume == null) 0.0 else ENTRY_MS) }
     val flow = remember(sessionId, visuals.digital) {
         snap.survival?.takeIf { visuals.digital }?.let {
             SurvivalFlow(if (it.elapsedMs == 0.0 && ValueAnimator.areAnimatorsEnabled()) 0 else it.pendingRows)
@@ -198,6 +209,13 @@ internal fun GameScreen(
     }
     var flowRows by remember(flow) { mutableFloatStateOf(flow?.initialHeight ?: 0f) }
     val gameOver = snap.state == PlayState.GAME_OVER || (lineClear != null && engine.playState == PlayState.GAME_OVER)
+    // Wait for a pending line clear to settle, but submit the result immediately.
+    var fieldBounds by remember(sessionId) { mutableStateOf(Rect.Zero) }
+    val showResults = training == null && snap.state == PlayState.GAME_OVER
+    val animateFinale = remember(engine, showResults) {
+        showResults && ValueAnimator.areAnimatorsEnabled()
+    }
+    var finaleFinished by remember(sessionId) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -304,8 +322,7 @@ internal fun GameScreen(
         while (true) {
             withFrameNanos { now ->
                 lcdGain?.let { if (now - it.born >= POPUP_LIFE_NS) lcdGain = null }
-                val finishingTraining = training != null &&
-                    snap.state == PlayState.GAME_OVER && engine.trainingWon
+                val finishingTraining = training != null && snap.state == PlayState.GAME_OVER
                 if (!foreground || (snap.state != PlayState.PLAYING && !finishingTraining)) {
                     last = 0L
                     return@withFrameNanos
@@ -315,14 +332,16 @@ internal fun GameScreen(
                 last = now
                 lcd?.advance(elapsed / 1_000_000f)
                 monolith?.advance(elapsed / 1_000_000f)
-                if (finishingTraining) return@withFrameNanos
-                if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
-                    survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
-                }
                 feedback?.advance(elapsed / 1_000_000f)
                 if (dust.isNotEmpty()) {
                     for (cloud in dust) cloud.elapsed += elapsed
                     dust.removeAll { it.elapsed > CLEAR_DURATION_NS + 3_000_000_000L }
+                }
+                // Let the last drop fade even on failure, without advancing the puzzle.
+                if (finishingTraining) return@withFrameNanos
+                if (entryMs < ENTRY_MS) entryMs = (entryMs + dt).coerceAtMost(ENTRY_MS)
+                if (survivalRiseElapsedMs < SURVIVAL_FLASH_MS) {
+                    survivalRiseElapsedMs = (survivalRiseElapsedMs + dt).coerceAtMost(SURVIVAL_FLASH_MS)
                 }
                 if (lineClear != null) {
                     advanceFlow(dt, snap, false)
@@ -332,6 +351,7 @@ internal fun GameScreen(
                     if (lineClearElapsed >= LINE_CLEAR_DURATION_NS) {
                         lineClear = null
                         val settled = engine.snapshot()
+                        entryMs = 0.0
                         publishSnapshot(settled)
                         showScoreGain(settled, now)
                     }
@@ -344,6 +364,9 @@ internal fun GameScreen(
                 }
                 if (Feedback.LOCK in next.feedback || next.holdUsed && !snap.holdUsed) {
                     board.pieceVersion++
+                    entryMs = 0.0
+                } else if (snap.active.all { it.y < 0 } && next.active.any { it.y >= 0 }) {
+                    entryMs = 0.0
                 }
                 if (cfg.vibration && next.feedback.isNotEmpty()) vibrate(context)
                 if (Feedback.LOCK in next.feedback) {
@@ -443,6 +466,8 @@ internal fun GameScreen(
     BackHandler {
         if (recordsOpen) {
             recordsOpen = false
+        } else if (animateFinale && !finaleFinished) {
+            finaleFinished = true
         } else if (showingSolution) {
             solutionIndex = null
         } else if (snap.state == PlayState.PLAYING || resumeSeconds != null) {
@@ -459,12 +484,31 @@ internal fun GameScreen(
         blitzSpeed != null -> GameMode.BLITZ
         else -> GameMode.FREE
     }
-    if (recordsOpen && (visuals.lcd || visuals.digital)) {
+    if (recordsOpen) {
         RecordsScreen(mode, repository, recordPlace, rules.preset, prikolMode) { recordsOpen = false }
         return
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+        if (showResults && lcd != null) {
+            if (animateFinale && !finaleFinished) {
+                LcdFinale(snap, engine.fatalRise, lcd, fieldBounds, foreground, effects) { finaleFinished = true }
+            } else {
+                LcdResults(mode, snap, recordPlace, onRestart, { recordsOpen = true }, { leave() })
+            }
+        } else if (animateFinale && visuals.digital) {
+            val finale = remember(engine) { VoidFinaleMotion(snap, engine.fatalRise) }
+            VoidFinale(finale, fieldBounds, foreground, finaleFinished, effects) { finaleFinished = true }
+        } else if (animateFinale && visuals.simple) {
+            if (!finaleFinished) {
+                val finale = remember(engine) {
+                    MonolithFinale(FinaleBoard(snap, engine.fatalRise), visuals, requireNotNull(tiles), prikolMode)
+                }
+                FinaleCanvas(fieldBounds, foreground, false, finale.duration, finale.riseCue, effects,
+                    finish = { finaleFinished = true }) { bounds, time -> finale.draw(this, bounds, time) }
+            }
+        } else Column(Modifier.fillMaxSize().then(
+            if (snap.state == PlayState.PAUSED || showResults) Modifier.clearAndSetSemantics { } else Modifier
+        )) {
             if (training != null && puzzle != null) {
                 Text(
                     "${training.kind.title} · круг ${training.round} · ${training.task}/${TrainingStage.TASKS_PER_ROUND}",
@@ -488,6 +532,7 @@ internal fun GameScreen(
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 InfoBar(
                     displayed,
+                    elapsedMs = snap.elapsedMs,
                     holdEnabled = rules.hold,
                     tiles = tiles,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = if (visuals.simple) 10.dp else 4.dp, vertical = 4.dp),
@@ -501,6 +546,7 @@ internal fun GameScreen(
                     Canvas(
                         Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { fieldBounds = it.boundsInRoot() }
                             .pointerInput(sessionId, playing, dropSensitivity, swipeSensitivity) {
                                 if (playing) watchField(live, board, dropSensitivity, swipeSensitivity)
                             }
@@ -518,6 +564,7 @@ internal fun GameScreen(
                             if (showingSolution) emptyList() else dust,
                             if (showingSolution) null else feedback, scorePopups, lcd,
                             if (showingSolution) null else monolith,
+                            if (showingSolution) ENTRY_MS else entryMs,
                         )
                     }
                     if (!showingSolution && visuals.lcd && scorePopups) {
@@ -606,32 +653,13 @@ internal fun GameScreen(
                 Plate(label = if (training == null) "В меню" else "К заданиям", centered = true, onClick = { leave() })
                 MusicPlayer(soundtrack, compact = visuals.lcd)
             }
-        } else if (training == null && snap.state == PlayState.GAME_OVER && lcd != null) {
-            if (!fillFinished) LcdFill(lcd) { fillFinished = true }
-            LcdResults(mode, snap, recordPlace, onRestart, { recordsOpen = true }, { leave() },
-                filling = !fillFinished)
-        } else if (training == null && snap.state == PlayState.GAME_OVER) {
+        } else if (showResults && lcd == null && (!animateFinale || finaleFinished)) {
             val place = recordPlace
-            val detail = buildString {
-                if (visuals.digital || visuals.simple) append("Линии ") else {
-                    append("Счёт ")
-                    append(formatScore(snap.score))
-                    append("  ·  линии ")
-                }
-                append(snap.lines)
-                snap.survival?.let {
-                    append("\nВремя ")
-                    append(formatSurvivalTime(it.elapsedMs.toLong(), precise = true))
-                }
-                if (place != null) {
-                    append("\nНовый рекорд, ")
-                    append(place)
-                    append(" место")
-                }
-            }
-            Overlay(title = "Конец партии", detail = detail, score = snap.score) {
+            Overlay(title = "Конец партии", score = snap.score) {
+                if (place != null) Text("Топ-5 · $place-е место", color = visuals.accent, fontSize = 15.sp)
+                MatchSummary(snap)
                 Plate(label = "Заново", accent = true, centered = visuals.digital || visuals.simple, onClick = onRestart)
-                if (visuals.digital) Plate("Рекорды", centered = true) { recordsOpen = true }
+                Plate("Рекорды", centered = true) { recordsOpen = true }
                 Plate(label = "В меню", centered = visuals.digital || visuals.simple, onClick = { leave() })
             }
         }
@@ -640,7 +668,7 @@ internal fun GameScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
+private fun InfoBar(snap: GameSnapshot, elapsedMs: Long, holdEnabled: Boolean, tiles: ImageBitmap?, modifier: Modifier) {
     val visuals = LocalVisuals.current
     val panelShape = RoundedCornerShape(if (visuals.lcd) 0.dp else 6.dp)
     val slotShape = RoundedCornerShape(if (visuals.lcd) 0.dp else if (visuals.simple) 7.dp else 4.dp)
@@ -681,15 +709,19 @@ private fun InfoBar(snap: GameSnapshot, holdEnabled: Boolean, tiles: ImageBitmap
                     fontFamily = visuals.scoreFont,
                 )
             }
-            snap.survival?.let { progress ->
-                val tenths = ceil(progress.waveRemainingMs / 100.0).toLong()
-                val countdown = "${tenths / 10},${tenths % 10}"
-                Row(
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(formatSurvivalTime(progress.elapsedMs.toLong()), style = label)
+            Row(
+                modifier = Modifier.align(Alignment.CenterVertically),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val time = formatMatchTime(elapsedMs)
+                Text(
+                    time, modifier = Modifier.clearAndSetSemantics { contentDescription = "Время партии $time" },
+                    style = label.copy(color = visuals.text, fontFeatureSettings = "tnum"),
+                )
+                snap.survival?.let { progress ->
+                    val tenths = ceil(progress.waveRemainingMs / 100.0).toLong()
+                    val countdown = "${tenths / 10},${tenths % 10}"
                     Text(
                         countdown,
                         modifier = Modifier.clearAndSetSemantics {
@@ -878,11 +910,12 @@ private fun ResumeCountdown(seconds: Int) {
 @Composable
 private fun Overlay(
     title: String,
-    detail: String,
+    detail: String? = null,
     score: Int? = null,
     actions: @Composable () -> Unit,
 ) {
     val visuals = LocalVisuals.current
+    val compact = score != null && LocalConfiguration.current.screenHeightDp < 600
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         BlockingScrim(if (visuals.lcd) Color(0x82111A15) else visuals.scrim)
         Column(
@@ -893,8 +926,8 @@ private fun Overlay(
                 .background(visuals.panel, RoundedCornerShape(visuals.plateRadius))
                 .then(if (visuals.lcd) Modifier.border(2.dp, Color(0xFF718269))
                     else Modifier.border(1.dp, visuals.edge, RoundedCornerShape(visuals.plateRadius)))
-                .padding(horizontal = 20.dp, vertical = if (visuals.lcd) 14.dp else 20.dp),
-            verticalArrangement = Arrangement.spacedBy(if (visuals.lcd) 8.dp else 10.dp),
+                .padding(horizontal = 20.dp, vertical = if (compact) 12.dp else if (visuals.lcd) 14.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else if (visuals.lcd) 8.dp else 10.dp),
             horizontalAlignment = if (visuals.lcd || visuals.simple) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             if (visuals.digital || visuals.simple) ScreenTitle(title)
@@ -903,7 +936,7 @@ private fun Overlay(
                 Text(formatScore(score), color = if (visuals.simple) visuals.accent else visuals.text, fontFamily = visuals.scoreFont,
                     fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
             }
-            if (!visuals.digital || score != null) Text(detail, color = visuals.muted, fontSize = 15.sp)
+            if (detail != null && !visuals.digital) Text(detail, color = visuals.muted, fontSize = 15.sp)
             actions()
         }
     }
@@ -911,10 +944,11 @@ private fun Overlay(
 
 @Composable
 private fun BlockingScrim(color: Color = LocalVisuals.current.scrim) {
+    val insets = WindowInsets.safeDrawing
     Box(
         Modifier
             .fillMaxSize()
-            .background(color)
+            .drawBehind { drawGameScrim(color, insets) }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -923,6 +957,20 @@ private fun BlockingScrim(color: Color = LocalVisuals.current.scrim) {
                     }
                 }
             },
+    )
+}
+
+// The board is inset by safeDrawingPadding, but the star field fills the window.
+internal fun DrawScope.drawGameScrim(color: Color, insets: WindowInsets) {
+    val left = insets.getLeft(this, layoutDirection)
+    val top = insets.getTop(this)
+    drawRect(
+        color,
+        topLeft = Offset(-left.toFloat(), -top.toFloat()),
+        size = Size(
+            size.width + left + insets.getRight(this, layoutDirection),
+            size.height + top + insets.getBottom(this),
+        ),
     )
 }
 
@@ -943,6 +991,7 @@ private fun DrawScope.drawField(
     scorePopups: Boolean,
     lcd: LcdMotion?,
     monolith: MonolithEffects?,
+    entryMs: Double,
 ) {
     val metrics = fieldMetrics(size.width, size.height, snap.survival != null)
     if (metrics.cell <= 1f) return
@@ -1007,18 +1056,21 @@ private fun DrawScope.drawField(
             voidFeedback.drawGains(this, origin, metrics.cell, frame?.data?.get(8) ?: 0f, freeRows)
         }
     }
-    if (falling != null) {
-        for (cell in snap.active) {
-            if (cell.y !in 0 until ROWS) continue
-            paint(metrics, cell, falling, visuals, tiles, active = true, beat = frame?.blocks ?: 0f)
-        }
-    }
-    if (lcd != null && lcd.fillRows > 0) {
-        for (row in ROWS-lcd.fillRows until ROWS) for (col in 0 until COLS) {
-            val pos = origin + Offset(col*metrics.cell, row*metrics.cell)
-            drawRect(visuals.field, pos, Size(metrics.cell, metrics.cell))
-            block(pos.x, pos.y, metrics.cell, Piece.GARBAGE, visuals, null,
-                opacity = if (row == ROWS-lcd.fillRows) .95f else .45f)
+    if (falling != null && snap.active.isNotEmpty()) {
+        clipRect(origin.x, origin.y, origin.x + dimensions.width, origin.y + dimensions.height) {
+            val bottom = snap.active.maxOf { it.y }
+            if (bottom < 0) {
+                drawEntryOutline(metrics, snap.active, visuals, falling)
+            } else {
+                val remaining = if (bottom == 0 && entryMs < ENTRY_MS && ValueAnimator.areAnimatorsEnabled())
+                    (1.0 - entryMs / ENTRY_MS).toFloat() else 0f
+                translate(top = -remaining * remaining * metrics.cell) {
+                    for (cell in snap.active) {
+                        if (cell.y !in 0 until ROWS) continue
+                        paint(metrics, cell, falling, visuals, tiles, active = true, beat = frame?.blocks ?: 0f)
+                    }
+                }
+            }
         }
     }
     if (playing) {
@@ -1028,6 +1080,22 @@ private fun DrawScope.drawField(
                 drawSurvivalGlow(origin, dimensions, metrics.cell, visuals, strength)
             }
         }
+    }
+}
+
+// Show the hidden piece in its actual columns, compressed into the top row.
+private fun DrawScope.drawEntryOutline(metrics: FieldMetrics, cells: List<Cell>, visuals: Visuals, piece: Piece) {
+    val first = cells.minOf { it.y }
+    val cell = metrics.cell
+    val height = cell * .65f / (cells.maxOf { it.y } - first + 1)
+    val ink = if (visuals.lcd) visuals.text else lerp(visuals.piece(piece), Color.White, .4f)
+    for (p in cells) {
+        val at = Offset(metrics.left + (p.x + .08f) * cell, metrics.top + .08f * cell + (p.y - first + .1f) * height)
+        val bounds = Size(.84f * cell, height * .8f)
+        val radius = CornerRadius(height * .16f)
+        drawRoundRect(visuals.field.copy(alpha = .42f), at, bounds, radius)
+        drawRoundRect(visuals.field, at, bounds, radius, style = Stroke(cell * .12f))
+        drawRoundRect(ink, at, bounds, radius, style = Stroke(cell * .065f))
     }
 }
 
@@ -1442,16 +1510,25 @@ internal class LiveInput {
     }
 }
 
+internal enum class SwipeStart { WAIT, UP, HOLD, DRAG }
+
+// Keep tracking an upward motion between touch slop and the hold threshold.
+internal fun swipeStart(dx: Float, dy: Float, slop: Float, holdEnabled: Boolean): SwipeStart = when {
+    abs(dx) < slop && abs(dy) < slop -> SwipeStart.WAIT
+    !holdEnabled || -dy <= abs(dx) -> SwipeStart.DRAG
+    -dy < slop * 3f -> SwipeStart.UP
+    else -> SwipeStart.HOLD
+}
+
 private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardRef, dropSensitivity: Int, swipeSensitivity: Int) {
     val slop = viewConfiguration.touchSlop
-    val swipe = slop * 3f
     awaitPointerEventScope {
         var pointer: PointerId? = null
         var start = Offset.Zero
         var gestureStart = Offset.Zero
         var gesturePieceVersion = 0L
         var flick: DownwardFlick? = null
-        var steered = false
+        var gesture = SwipeStart.WAIT
         var anchorColumn = 0
         var anchorType: Piece? = null
         var lastX = 0f
@@ -1460,7 +1537,6 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
         var sideways = SidewaysIntent(1f)
         fun release() {
             pointer = null
-            steered = false
             flick = null
             aiming = false
             anchorType = null
@@ -1486,7 +1562,7 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     flick = if (board.snap.activeType == null) null else DownwardFlick(metrics.cell, change.uptimeMillis, dropSensitivity)
                     lastX = change.position.x
                     lastY = change.position.y
-                    steered = false
+                    gesture = SwipeStart.WAIT
                     aiming = false
                     sideways = SidewaysIntent((metrics.cell * 0.45f).coerceAtLeast(1f))
                     anchorColumn = pieceCenter(board.snap)
@@ -1499,13 +1575,21 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                 if (change.id != pointer) return@forEach
                 if (event.changes.any { it.id != pointer && it.pressed }) flick = null
                 val gestureTravel = change.position - gestureStart
+                if (gesture == SwipeStart.WAIT || gesture == SwipeStart.UP) {
+                    val direction = swipeStart(gestureTravel.x, gestureTravel.y, slop, board.rules.hold)
+                    if (direction != SwipeStart.WAIT) gesture = direction
+                    if (gesture == SwipeStart.UP || gesture == SwipeStart.HOLD) flick = null
+                    if (gesture == SwipeStart.HOLD && gesturePieceVersion == board.pieceVersion &&
+                        (change.pressed || change.changedToUp())
+                    ) input.hold = true
+                }
                 if (!change.pressed) {
                     if (change.changedToUp() && gesturePieceVersion == board.pieceVersion) {
                         if (board.rules.hardDrop && gestureTravel.y >= slop &&
                             flick?.released(gestureTravel.x, gestureTravel.y, change.uptimeMillis) == true
                         ) {
                             input.hard = true
-                        } else if (!steered && gestureTravel.getDistance() < slop) {
+                        } else if (gesture == SwipeStart.WAIT && gestureTravel.getDistance() < slop) {
                             val mid = metrics.left + metrics.cell * COLS / 2f
                             if (tapIsClockwise(start.x, mid, board.splitRotate)) input.cw = true else input.ccw = true
                         }
@@ -1515,26 +1599,14 @@ private suspend fun PointerInputScope.watchField(input: LiveInput, board: BoardR
                     return@forEach
                 }
                 flick?.sample(gestureTravel.x, gestureTravel.y, change.uptimeMillis)
-                val dx = change.position.x - start.x
-                val dy = change.position.y - start.y
+                if (gesture != SwipeStart.DRAG) {
+                    change.consume()
+                    return@forEach
+                }
                 val instantDx = change.position.x - lastX
                 val instantDy = change.position.y - lastY
                 lastX = change.position.x
                 lastY = change.position.y
-                if (!steered && abs(dx) < slop && abs(dy) < slop) {
-                    change.consume()
-                    return@forEach
-                }
-                if (!steered && -dy > swipe && -dy > abs(dx)) {
-                    steered = true
-                    aiming = true
-                    sideways.reset()
-                    start = change.position
-                    if (board.rules.hold) input.hold = true
-                    change.consume()
-                    return@forEach
-                }
-                steered = true
                 val snap = board.snap
                 if (snap.activeType != anchorType) {
                     anchorType = snap.activeType

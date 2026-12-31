@@ -124,11 +124,7 @@ fun SettingsScreen(
             ) {
                 VisualStyle.entries.forEach { style ->
                     ChoiceChip(style.title, settings.visualStyle == style, Modifier.fillMaxWidth()) {
-                        edit {
-                            if (style == VisualStyle.DIGITAL_VOID && it.visualStyle != style)
-                                it.copy(visualStyle = style, musicSet = MusicSet.TECHNO, music = true, customPack = "")
-                            else it.copy(visualStyle = style)
-                        }
+                        edit { it.copy(visualStyle = style) }
                     }
                 }
             }
@@ -212,9 +208,11 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(20.dp))
         BackPlate(onBack)
-        Spacer(Modifier.height(28.dp))
-        ToggleRow(label = PrikolModeTitle, checked = settings.prikolMode) { value ->
-            edit { it.copy(prikolMode = value) }
+        if (settings.prikolUnlocked) {
+            Spacer(Modifier.height(28.dp))
+            ToggleRow(label = PrikolModeTitle, checked = settings.prikolMode) { value ->
+                edit { it.copy(prikolMode = value) }
+            }
         }
         Spacer(Modifier.height(12.dp))
     }

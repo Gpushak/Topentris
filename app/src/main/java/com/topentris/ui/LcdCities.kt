@@ -39,26 +39,30 @@ private val white = Color(0xFFD5E4C9)
 private val shade = Color(0xFF111A15)
 private val frameSize = IntSize(216, 300)
 
-// Coordinates on the 216 x 300 playfield backdrop. The menu art doubles the
-// horizontal resolution, omits 36 columns of wall and crops the sky.
-internal data class LcdWindow(val x: Int, val y: Int, val height: Int) {
-    val menuX = (if (x < 20) x else x - 36) * 2
-    val menuY = y - 104
-}
+private data class LcdWindow(val x: Int, val y: Int, val height: Int)
 
-internal val moscowWindows = listOf(
-    LcdWindow(6, 171, 4), LcdWindow(9, 171, 4), LcdWindow(12, 171, 4),
-    LcdWindow(3, 239, 4), LcdWindow(15, 239, 4),
-    LcdWindow(194, 151, 6), LcdWindow(197, 151, 6),
-    LcdWindow(203, 189, 6), LcdWindow(211, 189, 6),
-    LcdWindow(178, 201, 5), LcdWindow(189, 218, 6), LcdWindow(199, 231, 6),
+// The wide menu banner and the in-game panorama have independent artwork.
+private val menuWindows = listOf(
+    LcdWindow(12, 67, 4), LcdWindow(18, 67, 4), LcdWindow(24, 67, 4),
+    LcdWindow(6, 135, 4), LcdWindow(30, 135, 4),
+    LcdWindow(316, 47, 6), LcdWindow(322, 47, 6),
+    LcdWindow(334, 85, 6), LcdWindow(350, 85, 6),
+    LcdWindow(284, 97, 5), LcdWindow(306, 114, 6), LcdWindow(326, 127, 6),
+)
+
+private val moscowWindows = listOf(
+    LcdWindow(11, 104, 7), LcdWindow(17, 104, 7), LcdWindow(23, 104, 7),
+    LcdWindow(7, 196, 6), LcdWindow(27, 196, 6),
+    LcdWindow(185, 120, 6), LcdWindow(193, 120, 6),
+    LcdWindow(164, 167, 6), LcdWindow(172, 167, 6),
+    LcdWindow(203, 158, 6), LcdWindow(211, 158, 6),
+    LcdWindow(183, 189, 6), LcdWindow(193, 189, 6),
 )
 
 internal fun DrawScope.drawMoscowWindows(pulse: LcdPulse, menu: Boolean, alpha: Float = 1f) {
-    moscowWindows.forEachIndexed { i, w ->
-        val x = if (menu) w.menuX else w.x
-        val y = if (menu) w.menuY else w.y
-        val pos = Offset(x.toFloat(), y.toFloat())
+    val windows = if (menu) menuWindows else moscowWindows
+    windows.forEachIndexed { i, w ->
+        val pos = Offset(w.x.toFloat(), w.y.toFloat())
         val opening = Size(if (menu) 2f else 1f, w.height.toFloat())
         val threshold = .12f + (i * 7 % 12) * .037f
         val light = ((pulse.power - threshold) * 2.5f + .35f).coerceIn(0f, 1f)
@@ -68,20 +72,10 @@ internal fun DrawScope.drawMoscowWindows(pulse: LcdPulse, menu: Boolean, alpha: 
 }
 
 private fun DrawScope.drawMoscow(image: ImageBitmap, pulse: LcdPulse, alpha: Float) {
-    // Repeat only the plain wall between towers.
-    fun strip(source: Int, width: Int, x: Int) {
-        drawImage(image, IntOffset(source, 5), IntSize(width, 300), IntOffset(x, 0),
-            IntSize(width, 300), alpha, filterQuality = FilterQuality.None)
-    }
-    strip(0, 20, 0)
-    for (x in 20..38 step 6) strip(48, 6, x)
-    strip(48, 5, 44)
-    strip(20, 117, 49)
-    strip(48, 9, 166)
-    strip(139, 41, 175)
+    drawImage(image, dstSize = frameSize, alpha = alpha, filterQuality = FilterQuality.None)
     drawMoscowWindows(pulse, menu = false, alpha = alpha)
-    lcdStar(9f, 121f, alpha * (.3f + .6f * pulse.kick), 3)
-    lcdStar(196f, 125f, alpha * (.2f + .6f * pulse.snare), 2)
+    lcdStar(17f, 28f, alpha * (.55f + .4f * pulse.kick), 2)
+    lcdStar(65f, 109f, alpha * .55f * pulse.snare, 2)
 }
 
 private fun DrawScope.drawBridge(leaf: ImageBitmap, pulse: LcdPulse, degrees: Float, alpha: Float) {
@@ -121,14 +115,17 @@ private fun DrawScope.drawLandmark(
     if (lit > 0f) drawImage(image, srcOffset = IntOffset(0, 300), srcSize = frameSize, dstSize = frameSize,
         alpha = lit, filterQuality = FilterQuality.None)
     if (city == LcdCity.VOLGOGRAD) {
-        val height = 26 + (7 * pulse.energy + 2 * sin(pulse.time * 2.5f)).roundToInt()
-        drawImage(art.flame, dstOffset = IntOffset(192, 214 - height), dstSize = IntSize(21, height),
+        // Keep the flame rooted in the centre of the bronze star as it rises.
+        val height = art.flame.height + (5 * pulse.energy + sin(pulse.time * 2.5f)).roundToInt()
+        val base = IntOffset(198 - art.flame.width / 2, 256 - height)
+        drawImage(art.flame, dstOffset = base, dstSize = IntSize(art.flame.width, height),
             alpha = alpha, filterQuality = FilterQuality.None)
     } else drawBridge(art.bridge, pulse, bridgeDegrees, alpha)
 }
 
 internal fun DrawScope.drawLcdCity(
     art: LcdCities, pulse: LcdPulse, origin: Offset, board: Size, survival: Boolean,
+    finale: Boolean = false,
 ) {
     val width = min(size.width, board.height * .84f)
     val height = min(board.height, width / .64f)
@@ -145,14 +142,14 @@ internal fun DrawScope.drawLcdCity(
                 drawLandmark(art, stop.city, pulse, stop.blend, stop.bridgeDegrees)
             }
         }
-        drawRect(shade, origin, board, .59f)
+        if (!finale) drawRect(shade, origin, board, .59f)
         translate(left, top) {
             scale(sx, sy, Offset.Zero) {
                 drawLcdSky(pulse)
             }
         }
     }
-    if (!survival && origin.x >= 4 * sx) drawLcdMeters(origin, board, sx, pulse)
+    if (!finale && !survival && origin.x >= 4 * sx) drawLcdMeters(origin, board, sx, pulse)
 }
 
 private fun DrawScope.lcdStar(x: Float, y: Float, alpha: Float, r: Int) {
@@ -163,7 +160,15 @@ private fun DrawScope.lcdStar(x: Float, y: Float, alpha: Float, r: Int) {
 
 // Keep the sky above the roofs, sword and moving bridge during both halves of a dissolve.
 private fun LcdCity.skyLimit(x: Float): Int = when (this) {
-    LcdCity.MOSCOW -> if (x in 24f..172f) 180 else 114
+    LcdCity.MOSCOW -> when {
+        x < 10 || x in 26f..36f -> 75
+        x < 26 -> 21
+        x in 53f..77f -> 101
+        x in 177f..201f -> 80
+        x >= 201 -> 118
+        x >= 155 -> 129
+        else -> 154
+    }
     LcdCity.VOLGOGRAD -> if (x < 17) 10 else if (x < 77) 90 else 185
     LcdCity.PETERSBURG -> if (x < 23) 31 else if (x in 78f..138f) 148 else 84
 }

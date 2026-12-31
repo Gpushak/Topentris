@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -187,7 +188,9 @@ internal fun GameKey(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.offset(y = if (visuals.digital) travel / 2 else travel - 2.dp),
+            modifier = Modifier.offset {
+                IntOffset(0, (if (visuals.digital) travel / 2 else travel - 2.dp).roundToPx())
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

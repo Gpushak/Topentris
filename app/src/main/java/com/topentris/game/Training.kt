@@ -85,8 +85,10 @@ internal fun TrainingStage.puzzle(): TrainingPuzzle = when (kind) {
 internal fun trainingShift(column: Int, label: String = "Смести фигуру в столбец ${column + 1}") =
     TrainingMove(label, FrameInput(targetColumn = column))
 
-internal fun trainingLower(count: Int) =
-    TrainingMove("Опусти на $count клеток мягким сбросом", FrameInput(softSteps = 1), count)
+private fun lowerTTo(y: Int): TrainingMove {
+    val count = y - (Rotation.spawnY(Piece.T) + 1)
+    return TrainingMove("Опусти на $count клеток мягким сбросом", FrameInput(softSteps = 1), count)
+}
 
 internal fun trainingRotate(clockwise: Boolean): TrainingMove {
     val direction = if (clockwise) "по часовой" else "против часовой"
@@ -149,7 +151,7 @@ private fun TrainingStage.spinPuzzle(): TrainingPuzzle {
                 row(top + 2, pivot..pivot)
                 listOf(
                     trainingShift(column(pivot + 2 * side)),
-                    trainingLower(top - 2),
+                    lowerTTo(top - 2),
                     trainingShift(column(pivot + side), "Подведи T сбоку под навес"),
                     trainingRotate(column(pivot + side) > column(pivot)),
                 )
@@ -163,7 +165,7 @@ private fun TrainingStage.spinPuzzle(): TrainingPuzzle {
                 listOf(
                     trainingRotate(mirrored),
                     trainingShift(minOf(column(pivot), column(pivot + 1))),
-                    trainingLower(top + 1),
+                    lowerTTo(top + 1),
                     trainingRotate(!mirrored),
                 )
             }
@@ -173,7 +175,7 @@ private fun TrainingStage.spinPuzzle(): TrainingPuzzle {
                 listOf(
                     trainingRotate(!mirrored),
                     trainingShift(minOf(column(pivot), column(pivot + 1))),
-                    trainingLower(top - 1),
+                    lowerTTo(top - 1),
                     trainingRotate(!mirrored),
                 )
             }

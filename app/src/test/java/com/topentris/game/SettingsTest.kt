@@ -21,6 +21,7 @@ class SettingsTest {
         assertEquals(VisualStyle.DIGITAL_VOID, settings.visualStyle)
         assertEquals(MusicSet.TECHNO, settings.musicSet)
         assertEquals(true, settings.music)
+        assertEquals(false, settings.showButtons)
     }
 
     @Test

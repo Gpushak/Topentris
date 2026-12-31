@@ -29,6 +29,8 @@ data class MatchSave(
     val blitzSpeed: Int? = null,
     val survival: SurvivalProgress? = null,
     val bagExtras: List<Piece> = emptyList(),
+    val elapsedMs: Double = survival?.elapsedMs ?: 0.0,
+    val stats: MatchStats = MatchStats(),
 ) {
     val mode: GameMode
         get() = when {
@@ -39,7 +41,7 @@ data class MatchSave(
         }
 
     fun encode(): String = buildString {
-        appendLine("1")
+        appendLine("2")
         appendLine(encodeRules(rules))
         appendLine(encodeControls(controls))
         appendLine(
@@ -65,6 +67,11 @@ data class MatchSave(
         if (rules.generator == Generator.BAG_PLUS_X) append(',').append(encodeBag(bagExtras))
         appendLine()
         appendLine(rerollPrevious?.name ?: "-")
+        // Keep the mode-dependent score line intact, including legacy wave fields.
+        appendLine(listOf(
+            survival?.elapsedMs ?: elapsedMs, stats.pieces, stats.tetrises,
+            stats.tSpins, stats.bestStreak, bit(stats.partial),
+        ).joinToString(","))
         grid.forEach { appendLine(it) }
     }
 
@@ -73,7 +80,8 @@ data class MatchSave(
 
         private fun parse(raw: String): MatchSave {
             val lines = raw.trim().lines()
-            require(lines.first() == "1")
+            val version = lines.first()
+            require(version == "1" || version == "2")
             var index = 1
             val rules = decodeRules(lines[index++])
             val controls = decodeControls(lines[index++])
@@ -106,16 +114,29 @@ data class MatchSave(
             val matchRules = if (legacySurvival) GameConfig.author().copy(generator = Generator.REROLL) else rules
             val hold = pieceOrNull(lines[index++])
             val holdUsed = lines[index++] == "1"
-            val active = activeOrNull(lines[index++])
+            val active = requireNotNull(activeOrNull(lines[index++]))
             val queue = pieces(lines[index++])
             val bagLine = lines[index++]
             val bag = decodeBag(bagLine.substringBefore(','))
             val bagExtras = decodeBag(bagLine.substringAfter(',', "-"))
             require(bagExtras.size in listOf(0, 1, 2, 4) && bagExtras.distinct().size == bagExtras.size)
             val reroll = pieceOrNull(lines[index++])
+            val totals = if (version == "2") lines[index++].split(',') else null
+            val elapsed = survival?.elapsedMs ?: totals?.first()?.toDouble() ?: 0.0
+            require(elapsed.isFinite() && elapsed >= 0)
+            val counters = if (totals == null) MatchStats(partial = true) else {
+                require(totals.size == 6)
+                val counts = totals.subList(1, 5).map { it.toInt().also { n -> require(n >= 0) } }
+                MatchStats(counts[0], counts[1], counts[2], counts[3], partial = totals[5] == "1")
+            }
             val grid = lines.subList(index, lines.size).filter { it.isNotEmpty() }
-            require(grid.size == ROWS + 8)
-            require(grid.all { it.length == COLS })
+            require(grid.size == ROWS + HIDDEN_ROWS)
+            require(grid.all { row -> row.length == COLS && row.all { it in GRID_SYMBOLS } })
+            require(active.rotation in 0..3)
+            require(Rotation.cells(active.type, active.rotation, active.x, active.y).all { cell ->
+                cell.x in 0 until COLS && cell.y in -HIDDEN_ROWS until ROWS &&
+                    grid[cell.y + HIDDEN_ROWS][cell.x] == '.'
+            })
             val paceRaw = if (survival == null) stats.getOrNull(12)?.takeIf { it.isNotEmpty() } else null
             val pace = paceRaw?.toIntOrNull()
             require(paceRaw == null || pace != null && (ZenTempo.isValid(pace) || BlitzSpeed.isValid(pace)))
@@ -129,10 +150,10 @@ data class MatchSave(
                 paused = stats[4] == "1",
                 lastRotation = stats[5] == "1",
                 locking = stats[6] == "1",
-                lockMs = stats[7].toDouble(),
+                lockMs = timer(stats[7]),
                 lockResets = stats[8].toInt(),
-                dropMs = if (legacySurvival) 0.0 else stats[9].toDouble(),
-                softMs = stats[10].toDouble(),
+                dropMs = if (legacySurvival) 0.0 else timer(stats[9]),
+                softMs = timer(stats[10]),
                 hold = hold,
                 holdUsed = holdUsed,
                 active = active,
@@ -145,10 +166,16 @@ data class MatchSave(
                 blitzSpeed = pace?.takeIf(BlitzSpeed::isValid),
                 survival = survival,
                 bagExtras = bagExtras,
+                elapsedMs = elapsed,
+                stats = counters,
             )
         }
     }
 }
+
+private val GRID_SYMBOLS = ".#" + Piece.playable.joinToString("") { it.name }
+
+private fun timer(raw: String) = raw.toDouble().also { require(it.isFinite() && it >= 0.0) }
 
 private fun bit(value: Boolean) = if (value) "1" else "0"
 
@@ -200,7 +227,7 @@ internal fun decodeRules(raw: String): GameConfig {
         hardDrop = parts[6] == "1",
         lockDelayMs = parts[7].toInt(),
         maxLockResets = parts[8].toInt(),
-        queueSize = parts[9].toInt(),
+        queueSize = parts[9].toInt().also { require(it in 1..5) },
         scoreTable = enumValueOf(parts[10]),
     )
 }

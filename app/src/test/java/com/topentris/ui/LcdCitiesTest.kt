@@ -4,6 +4,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LcdCitiesTest {
+    @Test fun skipCarriesTheDissolveAcrossLoadingAndUnscoredTracks() {
+        val journey = LcdJourney()
+        val before = journey.sample(1, LcdStop(1, 900), 1000)
+        val loading = journey.sample(2, null, 1100)
+        assertEquals(LcdCity.VOLGOGRAD, loading.city)
+        assertTrue(loading.blend > before.blend && loading.blend < 1f)
+        assertEquals(loading, lcdPulse(null, 0, 1f, loading).stop)
+        assertEquals(1f, journey.sample(2, null, 5000).blend, 0f)
+        journey.sample(3, null, 5100)
+        assertEquals(LcdCity.VOLGOGRAD, journey.sample(3, LcdStop(), 5500).city)
+        val next = journey.sample(3, LcdStop(1, 0), 35500)
+        assertEquals(LcdCity.PETERSBURG, next.city)
+        assertEquals(LcdCity.VOLGOGRAD, next.previous)
+        assertEquals(0f, next.blend, 0f)
+    }
+
+    @Test fun repeatKeepsBridgeOpenUntilTheNextCue() {
+        val journey = LcdJourney()
+        journey.sample(1, LcdStop(5, 3800), 4000)
+        val lift = journey.sample(2, LcdStop(), 4100)
+        assertEquals(LcdCity.PETERSBURG, lift.city)
+        assertTrue(lift.bridgeDegrees > 31f)
+        assertEquals(62f, journey.sample(2, LcdStop(0, 5000), 9100).bridgeDegrees, 0f)
+        val next = journey.sample(2, LcdStop(1, 1050), 36000)
+        assertEquals(LcdCity.MOSCOW, next.city)
+        assertEquals(.5f, next.blend, .001f)
+        assertEquals(LcdCity.PETERSBURG, journey.sample(2, LcdStop(), 36100).city)
+    }
+
+    @Test fun resumingAnotherPlaylistMidSongWaitsForItsNextCue() {
+        val journey = LcdJourney()
+        journey.sample(1, LcdStop(1, 9000), 10000)
+        assertEquals(LcdCity.VOLGOGRAD, journey.sample(2, LcdStop(4, 1500), 10100).city)
+        assertEquals(LcdCity.PETERSBURG, journey.sample(2, LcdStop(5, 0), 40100).city)
+    }
+
     private fun route(duration: Int, drops: List<Int>, sections: List<Int>): LcdRoute {
         fun lane(times: List<Int>) = Lane(times.map { Cue(it, 1f, "hold") })
         return LcdRoute(VoidScore(0, duration, mapOf("drop" to lane(drops), "scene" to lane(sections))))
